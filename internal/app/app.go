@@ -122,31 +122,31 @@ type App struct {
 	trayMgr            *tray.Manager
 	allowQuit          bool
 	launchPrevDataRoot string
-	quitMode       string
-	vmStarts       sync.WaitGroup
-	lastVMs        []driver.VMListItem
-	lastVMsAt      time.Time // when pollVMs last refreshed lastVMs; zero = stale
-	lastVMListErr  error
-	pollWake       chan struct{} // wakePoll: run pollVMs now instead of at its next tick
-	diskPaths      map[string]cachedDiskPath
-	procSamples    map[string]host.ProcessSample
-	recentLogs     []string
-	needsSetup     bool
-	root           dataroot.Status          // how the current data folder opened (dataroot_flow.go)
-	launch         cli.WindowArgs           // flags this window was started with (window_launch.go)
-	trayIcon       []byte                   // embedded PNG passed in from package main
-	logCaptures    map[string][]*logCapture // emitLog source → captures (window_launch.go)
-	pluginMgr      *plugin.Manager
-	pluginMarket   *market.MarketClient
-	controlServer  *control.Server
-	driverRouter   *driver.Router
-	vmStateTable   *driver.StateTable
-	lifecycleSvc   *vmlifecycle.Service
-	runtimeKinds   *rt.KindRegistry
-	uiHealth       uiHealthState
-	themeMode      string
-	vmClosePrompts sync.Map
-	displayHost    vmDisplayHost
+	quitMode           string
+	vmStarts           sync.WaitGroup
+	lastVMs            []driver.VMListItem
+	lastVMsAt          time.Time // when pollVMs last refreshed lastVMs; zero = stale
+	lastVMListErr      error
+	pollWake           chan struct{} // wakePoll: run pollVMs now instead of at its next tick
+	diskPaths          map[string]cachedDiskPath
+	procSamples        map[string]host.ProcessSample
+	recentLogs         []string
+	needsSetup         bool
+	root               dataroot.Status          // how the current data folder opened (dataroot_flow.go)
+	launch             cli.WindowArgs           // flags this window was started with (window_launch.go)
+	trayIcon           []byte                   // embedded PNG passed in from package main
+	logCaptures        map[string][]*logCapture // emitLog source → captures (window_launch.go)
+	pluginMgr          *plugin.Manager
+	pluginMarket       *market.MarketClient
+	controlServer      *control.Server
+	driverRouter       *driver.Router
+	vmStateTable       *driver.StateTable
+	lifecycleSvc       *vmlifecycle.Service
+	runtimeKinds       *rt.KindRegistry
+	uiHealth           uiHealthState
+	themeMode          string
+	vmClosePrompts     sync.Map
+	displayHost        vmDisplayHost
 
 	displayPlacements sync.Map
 
@@ -191,15 +191,15 @@ func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 		needsSetup:         needsSetup,
 		launch:             launch,
 		launchPrevDataRoot: launchPrevDataRoot,
-		trayIcon:       trayIcon,
-		transitions:    make(map[string]string),
-		pendingChanges: make(map[string][]PendingChange),
-		rebootWatchers: make(map[string]rebootWatcherEntry),
-		pollWake:       make(chan struct{}, 1),
-		diskPaths:      make(map[string]cachedDiskPath),
-		procSamples:    make(map[string]host.ProcessSample),
-		uiHealth:       uiHealthState{windowHidden: launch.Background},
-		displayHost:    vmDisplayHost{displays: host.ConnectedDisplays, move: host.MoveProcessWindowToDisplay},
+		trayIcon:           trayIcon,
+		transitions:        make(map[string]string),
+		pendingChanges:     make(map[string][]PendingChange),
+		rebootWatchers:     make(map[string]rebootWatcherEntry),
+		pollWake:           make(chan struct{}, 1),
+		diskPaths:          make(map[string]cachedDiskPath),
+		procSamples:        make(map[string]host.ProcessSample),
+		uiHealth:           uiHealthState{windowHidden: launch.Background},
+		displayHost:        vmDisplayHost{displays: host.ConnectedDisplays, move: host.MoveProcessWindowToDisplay},
 	}
 	a.hostAPI.app = a
 	a.hostAPI.pluginFiles = make(map[string]pluginFileGrant)
@@ -821,6 +821,10 @@ func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 			return nil, i18n.NewCodedError(loc, "E_RUNTIME_IN_USE", "runtime.install_in_use", nil, err)
 		}
 		return nil, err
+	}
+	if inst.Kind == rt.StambhaKind {
+		a.emitLog("runtime", fmt.Sprintf("Runtime %s installed -> %s", inst.Commit, inst.Dir))
+		return inst, nil
 	}
 	if err := a.activateInstalledRuntime(&cfg, inst.Commit); err != nil {
 		inst.Active = false
