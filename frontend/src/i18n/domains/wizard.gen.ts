@@ -2,6 +2,12 @@
 import { registerBuiltinDomain } from '../runtime'
 
 export const wizardZh: Record<string, string> = {
+  "armRestoreDownload": "下载 IPSW",
+  "armRestoreDownloaded": "已下载的 IPSW",
+  "armRestoreGroup": "ARM 恢复镜像",
+  "armRestoreMediaHint": "从 Apple 下载 IPSW。创建虚拟机时，请在下方选择已制作的 Stambha 启动介质和可写虚拟磁盘。",
+  "armRestoreVersion": "macOS 27.2.1 (26B131) · 25.6 GB",
+  "armRuntimeLabel": "ARM64 来宾",
   "commandToggle": "等效命令",
   "commandToggleHint": "在终端运行下面这条命令效果相同",
   "createNow": "创建",
@@ -90,9 +96,16 @@ export const wizardZh: Record<string, string> = {
   "wizardDriverGroup": "客体平台驱动",
   "wizardDriverType": "驱动类型",
   "wizardTitle": "新建虚拟机",
+  "x86RuntimeLabel": "x86-64 来宾",
 }
 
 export const wizardEn: Record<string, string> = {
+  "armRestoreDownload": "Download IPSW",
+  "armRestoreDownloaded": "Downloaded IPSW",
+  "armRestoreGroup": "ARM restore image",
+  "armRestoreMediaHint": "Download the IPSW from Apple. To create a VM, select prepared Stambha boot media and a writable virtual disk below.",
+  "armRestoreVersion": "macOS 27.2.1 (26B131) · 25.6 GB",
+  "armRuntimeLabel": "ARM64 guest",
   "commandToggle": "Equivalent command",
   "commandToggleHint": "Running this in a terminal does the same thing",
   "createNow": "Create",
@@ -181,6 +194,7 @@ export const wizardEn: Record<string, string> = {
   "wizardDriverGroup": "Guest driver",
   "wizardDriverType": "Driver",
   "wizardTitle": "New virtual machine",
+  "x86RuntimeLabel": "x86-64 guest",
 }
 
 registerBuiltinDomain(wizardZh, wizardEn)

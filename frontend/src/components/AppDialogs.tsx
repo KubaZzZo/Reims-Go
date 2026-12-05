@@ -5,6 +5,7 @@ import { ElevationDialog } from './ElevationDialog'
 import { CloneDialog } from './CloneDialog'
 import { SendTextDialog } from './SendTextDialog'
 import { I18nKey, t } from '../i18n'
+import { hasStambhaRuntime, STAMBHA_DRIVER_ID } from '../lib/endpoints'
 import { latestVMStats } from '../lib/vmStats'
 import { vmRefKey } from '../lib/vmRef'
 import type { PluginViewRoute } from '../lib/pluginViewRouter'
@@ -111,6 +112,7 @@ export const AppDialogs: React.FC<AppDialogsProps> = (props) => {
             host={state.host}
             fixedModeSupported={fixedModeSupported}
             captureSupported={state.runtime_capture_supported}
+            initialDriverID={!state.active_runtime && hasStambhaRuntime(state.runtimes) ? STAMBHA_DRIVER_ID : undefined}
             tasks={tasks}
             draft={wizardDraft}
             onClose={onCloseWizard}

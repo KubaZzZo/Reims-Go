@@ -97,7 +97,7 @@ func requestedSelection(next config.Config, commit string, aslr *bool) (config.C
 			return next, err
 		}
 		if !slices.ContainsFunc(installed, func(r Installed) bool {
-			return r.Commit == commit || r.Kind+"/"+r.Commit == commit
+			return r.Kind != StambhaKind && (r.Commit == commit || r.Kind+"/"+r.Commit == commit)
 		}) {
 			return next, fmt.Errorf("%w: %s", ErrNotFound, commit)
 		}

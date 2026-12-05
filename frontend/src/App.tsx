@@ -13,7 +13,7 @@ import { VMPage } from './components/VMPage'
 import { buildFallbackChain, I18nKey, localeDir, locText, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB } from './lib/format'
 import { initialWizardResolution } from './lib/displayResolution'
-import { isMacOSDriver, liveVMInfo, splitEndpoints, vmFeatures } from './lib/endpoints'
+import { hasStambhaRuntime, isMacOSDriver, liveVMInfo, splitEndpoints, vmFeatures } from './lib/endpoints'
 import { resolveFullscreenHotkey } from './lib/fullscreenHotkey'
 import { LogLine, appendLog, createLogLine } from './lib/logs'
 import { macOSMajor } from './macos/macosRelease'
@@ -488,7 +488,8 @@ export const App: React.FC = () => {
   const pending = selectedVM ? (state?.pending_changes[vmRefKey(selectedVM)] ?? []) : []
   const fixedModeSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'display-fixed-mode') ?? false
   const diskCacheSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'win32-native-aio') ?? false
-  const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
+  const stambhaAvailable = hasStambhaRuntime(state?.runtimes)
+  const hostReady = !!state && state.host.whpx === 'ready' && (!!state.active_runtime || stambhaAvailable)
   const canSuspend = state?.can_suspend ?? false
   const fullscreenHotkey = state?.config.fullscreen_hotkey_enabled
     ? resolveFullscreenHotkey(state.config.fullscreen_hotkey)
@@ -595,7 +596,7 @@ export const App: React.FC = () => {
     try {
       const s = await api.GetState()
       setState(s)
-      setSetupStage(s?.active_runtime ? null : 'runtime')
+      setSetupStage(s?.active_runtime || hasStambhaRuntime(s?.runtimes) ? null : 'runtime')
     } catch (e) {
       console.warn('[app] GetState after setup failed:', e)
       fail(tr('failGeneric'), e)
@@ -937,7 +938,7 @@ export const App: React.FC = () => {
   }
 
   const openWizard = () => {
-    if (!state?.active_runtime) {
+    if (!state?.active_runtime && !stambhaAvailable) {
       setSelected(HOST_ID)
       toasts.push({ kind: 'error', title: tr('noRuntimeAlert') })
       return

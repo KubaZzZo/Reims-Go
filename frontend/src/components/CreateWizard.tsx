@@ -1,6 +1,7 @@
 import { Check, ChevronRight, CircleAlert, CircleCheck, CloudDownload, Copy, Disc3, HardDrive, LucideIcon, Package } from 'lucide-react'
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { useNetworkPlan } from '../lib/useNetworkPlan'
+import { STAMBHA_DRIVER_ID } from '../lib/endpoints'
 import { NpcapDependency } from './NpcapDependency'
 import { NetworkErrorNotice } from './NetworkErrorNotice'
 import type { ParsedAppError } from '../i18n'
@@ -66,6 +67,7 @@ interface Props {
   host: HostReport
   fixedModeSupported?: boolean
   captureSupported?: boolean
+  initialDriverID?: string
   tasks?: Task[]
   draft?: WizardDraft | null
   onClose: () => void
@@ -93,7 +95,7 @@ const SOURCES: { mode: 'offline' | 'apple' | 'installer' | 'disk'; icon: LucideI
   { mode: 'disk', icon: HardDrive, title: 'srcDiskTitle', sub: 'srcDiskSub' },
 ]
 
-export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported = false, captureSupported = false, tasks = [], draft, onClose, onSubmit }) => {
+export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported = false, captureSupported = false, initialDriverID = BUILTIN_MACOS_DRIVER, tasks = [], draft, onClose, onSubmit }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [step, setStep] = useState(draft?.step ?? 1)
   // Once the user has reached the review step, keep validating so step markers stay current.
@@ -103,7 +105,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
   const [issues, setIssues] = useState<ValidationIssue[]>([])
   const [cmdPreview, setCmdPreview] = useState('')
   const [drivers, setDrivers] = useState<DriverSummary[]>([])
-  const [driverID, setDriverID] = useState(BUILTIN_MACOS_DRIVER)
+  const [driverID, setDriverID] = useState(initialDriverID)
   const [driverOpts, setDriverOpts] = useState<Record<string, unknown>>({})
   const [driverCreating, setDriverCreating] = useState(false)
   const [dependencyBusy, setDependencyBusy] = useState(false)
@@ -115,12 +117,13 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
     api.ListDrivers().then((list) => { if (live) setDrivers(list ?? []) }).catch((e) => console.warn('[wizard] ListDrivers failed:', e))
     return () => { live = false }
   }, [])
+  const armImageTask = [...tasks].reverse().find((task) => task.installer_kind === 'arm-ipsw')
   const activeDriver = drivers.find((d) => d.id === driverID)
   const isCustomDriver = driverID !== BUILTIN_MACOS_DRIVER && !!activeDriver
 
   const defaultGraphics = host.recommended_gpu ? 'reims-vgpu' : 'vmware-svga'
   const [opts, setOpts] = useState<CreateOpts>(draft?.opts ?? {
-    name: 'macos-tahoe',
+    name: initialDriverID === STAMBHA_DRIVER_ID ? 'macos-arm64' : 'macos-tahoe',
     dir: '',
     // 离线安装默认关闭网络，减少恢复环境依赖；用户仍可在第 4 步改为 NAT 或桥接。
     source_mode: 'offline',
@@ -294,7 +297,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
 
   return (
     <Modal className="wizard-dialog" title={tr('wizardTitle')} closeLabel={tr('close')} onClose={onClose}>
-      <nav className="wizard-steps" aria-label={tr('wizardTitle')}>
+      {driverID !== STAMBHA_DRIVER_ID && <nav className="wizard-steps" aria-label={tr('wizardTitle')}>
         {steps.map((key, idx) => {
           const n = idx + 1
           const bad = issueSteps.has(n) && n !== REVIEW_STEP
@@ -312,7 +315,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
             </button>
           )
         })}
-      </nav>
+      </nav>}
 
       <div className="dialog-body">
         {err && <div className="notice notice-error">{err}</div>}
@@ -332,7 +335,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
                         value: d.id,
                         label: locText(d.name, locale, d.id),
                       }))}
-                      onChange={(id) => { setDriverID(id); setErr('') }}
+                      onChange={(id) => { setDriverID(id); setDriverOpts({}); setErr('') }}
                     />
                   }
                 />
@@ -346,6 +349,19 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
                     control={<input className="input rg-p-input" value={opts.name} onChange={(e) => set({ name: e.target.value })} />}
                   />
                 </SetGroup>
+                {driverID === STAMBHA_DRIVER_ID && (
+                  <SetGroup title={tr('armRestoreGroup')}>
+                    <SetRow title={tr('armRestoreVersion')} desc={tr('armRestoreMediaHint')} control={
+                      <Button busy={armImageTask?.status === 'running'} onClick={() => {
+                        setErr('')
+                        void api.DownloadARMImage().catch((e) => setErr(parseAppError(e).summary))
+                      }}>{tr('armRestoreDownload')}</Button>
+                    } />
+                    {armImageTask?.status === 'done' && armImageTask.result && (
+                      <SetRow title={tr('armRestoreDownloaded')} desc={<span className="mono path-text">{armImageTask.result}</span>} />
+                    )}
+                  </SetGroup>
+                )}
                 {activeDriver.create_schema && (
                   <Suspense fallback={null}>
                     <SchemaForm
@@ -353,6 +369,12 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
                       schema={activeDriver.create_schema}
                       values={driverOpts}
                       onChange={setDriverOpts}
+                      pathFields={driverID === STAMBHA_DRIVER_ID ? {
+                        boot_volume: true,
+                        raw_disk: '*.qcow2;*.raw;*.img',
+                        usb_image: '*.raw;*.img;*.bin',
+                      } : undefined}
+                      onPickError={(e) => setErr(parseAppError(e).summary)}
                     />
                   </Suspense>
                 )}
@@ -792,7 +814,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
                 await api.CreateVMWithDriver({
                   driver_id: driverID,
                   name: opts.name.trim(),
-                  dir: opts.dir,
+                  dir: driverID === STAMBHA_DRIVER_ID ? '' : opts.dir,
                   options: driverOpts,
                 })
                 onClose()

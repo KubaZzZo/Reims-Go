@@ -89,5 +89,12 @@
   "wizardBasics": "Basics",
   "offlineListFailedDetail": "Couldn’t read Apple’s release list: {err}",
   "setupLangPackOffer": "Also install “{name}”",
-  "setupLangPackFailed": "Could not install the language pack; you can retry from the Plugins page"
+  "setupLangPackFailed": "Could not install the language pack; you can retry from the Plugins page",
+  "armRestoreGroup": "ARM restore image",
+  "armRestoreVersion": "macOS 27.2.1 (26B131) · 25.6 GB",
+  "armRestoreMediaHint": "Download the IPSW from Apple. To create a VM, select prepared Stambha boot media and a writable virtual disk below.",
+  "armRestoreDownload": "Download IPSW",
+  "armRestoreDownloaded": "Downloaded IPSW",
+  "armRuntimeLabel": "ARM64 guest",
+  "x86RuntimeLabel": "x86-64 guest"
 }

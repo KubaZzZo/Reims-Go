@@ -72,6 +72,8 @@ export function DownloadAppUpdate():Promise<string>;
 
 export function DownloadInstaller(arg1:string):Promise<string>;
 
+export function DownloadARMImage():Promise<string>;
+
 export function EjectInstaller(arg1:string,arg2:string):Promise<void>;
 
 export function EnablePlugin(arg1:string,arg2:boolean):Promise<void>;

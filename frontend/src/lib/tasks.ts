@@ -67,7 +67,7 @@ export function isInstallerTask(task: Task): boolean {
 }
 
 export function taskInstallerKind(task: Task): InstallerKind | '' {
-  if (task.installer_kind === 'offline' || task.installer_kind === 'online') return task.installer_kind
+  if (task.installer_kind === 'offline' || task.installer_kind === 'online' || task.installer_kind === 'arm-ipsw') return task.installer_kind
   if (task.kind === 'installer-download') return 'offline'
   if (task.kind === 'recovery-download') return 'online'
   return ''
