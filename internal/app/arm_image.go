@@ -10,7 +10,6 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/fetch"
 	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/macos/installer"
 	"github.com/Nwflower/reims-go/internal/netproxy"
 )
 
@@ -37,7 +36,7 @@ func (a *App) DownloadARMImage() (string, error) {
 	var cancel context.CancelFunc
 	run, id, owned := installerDownloads.reserveOrFind("arm-ipsw", armImageBuild, "installer-download", func(initialPhase string) string {
 		ctx, cancel = context.WithCancel(a.baseCtx())
-		return tasks.startWithInstaller("installer-download", "macOS 27.2.1 · ARM64", "", "arm-ipsw", armImageBuild, initialPhase, cancel)
+		return tasks.startWithInstaller("installer-download", "macOS 27.2.1 路 ARM64", "", "arm-ipsw", armImageBuild, initialPhase, cancel)
 	})
 	if !owned {
 		return id, nil
@@ -67,13 +66,10 @@ func (a *App) DownloadARMImage() (string, error) {
 		if err != nil && ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		var result *installer.Result
-		if err == nil {
-			result = &installer.Result{Image: path}
-		} else {
+		if err != nil {
 			path = ""
 		}
-		installerDownloads.complete(run, result, err)
+		installerDownloads.completeImage(run, path, err)
 		tasks.finish(id, path, err)
 	}()
 	return id, nil

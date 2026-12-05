@@ -148,6 +148,14 @@ func (c *installerCoordinator) complete(run *installerDownloadRun, res *installe
 	close(run.done)
 }
 
+func (c *installerCoordinator) completeImage(run *installerDownloadRun, path string, err error) {
+	if err != nil {
+		c.complete(run, nil, err)
+		return
+	}
+	c.complete(run, &installer.Result{Image: path}, nil)
+}
+
 func (c *installerCoordinator) hasActive(kind, version string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
