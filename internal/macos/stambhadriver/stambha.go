@@ -204,17 +204,21 @@ func resolveStambhaRuntime(cfg *config.Config) (rt.Installed, error) {
 	if err != nil {
 		return rt.Installed{}, err
 	}
-	var lastError error
+	var firstError error
 	for _, inst := range list {
 		if err := rt.CheckCompatibility(StambhaRuntimeKind, stambhaAPI, inst); err != nil {
-			lastError = err
+			if firstError == nil {
+				firstError = err
+			}
 			continue
 		}
 		valid := true
 		for _, rel := range StambhaRuntimeFiles() {
 			info, err := os.Stat(filepath.Join(inst.Dir, filepath.FromSlash(rel)))
 			if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-				lastError = fmt.Errorf("Stambha runtime %s is missing %s", inst.Commit, rel)
+				if firstError == nil {
+					firstError = fmt.Errorf("Stambha runtime %s is missing %s", inst.Commit, rel)
+				}
 				valid = false
 				break
 			}
@@ -223,8 +227,8 @@ func resolveStambhaRuntime(cfg *config.Config) (rt.Installed, error) {
 			return inst, nil
 		}
 	}
-	if lastError != nil {
-		return rt.Installed{}, lastError
+	if firstError != nil {
+		return rt.Installed{}, firstError
 	}
 	return rt.Installed{}, fmt.Errorf("import a Stambha ARM64 runtime before starting this VM: %w", rt.ErrNoActiveRuntime)
 }

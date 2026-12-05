@@ -3,6 +3,7 @@ package stambhadriver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,6 +47,58 @@ func TestResolveStambhaRuntimeUsesCompleteCompatiblePackage(t *testing.T) {
 	got, err := resolveStambhaRuntime(&cfg)
 	if err != nil || got.Commit != "working" {
 		t.Fatalf("selected runtime = %q, err = %v", got.Commit, err)
+	}
+}
+
+func TestResolveStambhaRuntimeReportsNewestRejection(t *testing.T) {
+	cfg := config.Config{DataRoot: t.TempDir(), ActiveRuntime: "intel-runtime"}
+	if _, err := resolveStambhaRuntime(&cfg); !errors.Is(err, rt.ErrNoActiveRuntime) {
+		t.Fatalf("empty runtime error = %v, want ErrNoActiveRuntime", err)
+	}
+
+	install := func(commit, api, builtAt string, omit ...string) {
+		t.Helper()
+		dir := filepath.Join(cfg.RuntimesDir(), StambhaRuntimeKind, commit)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := json.Marshal(rt.Manifest{Commit: commit, Kind: StambhaRuntimeKind, RuntimeAPI: api, BuiltAt: builtAt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "manifest.json"), manifest, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, rel := range StambhaRuntimeFiles() {
+			if slices.Contains(omit, rel) {
+				continue
+			}
+			path := filepath.Join(dir, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	install("newest-compatible-missing-efi", stambhaAPI, "2026-12-03T00:00:00Z", stambhaEFIPath)
+	install("older-incompatible", "2.0.0", "2026-12-02T00:00:00Z")
+
+	got, err := resolveStambhaRuntime(&cfg)
+	if err == nil {
+		t.Fatalf("unexpectedly resolved runtime %q", got.Commit)
+	}
+	if errors.Is(err, rt.ErrNoActiveRuntime) {
+		t.Fatalf("error = %v, did not expect ErrNoActiveRuntime when Stambha packages exist", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "newest-compatible-missing-efi") || !strings.Contains(msg, "firmware/stambha.efi") {
+		t.Fatalf("error = %q, want newest-compatible-missing-efi and firmware/stambha.efi", msg)
+	}
+	if strings.Contains(msg, "older-incompatible") {
+		t.Fatalf("error = %q, must not report older-incompatible", msg)
 	}
 }
 
