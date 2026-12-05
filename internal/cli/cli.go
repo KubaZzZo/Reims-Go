@@ -541,8 +541,11 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(*disk) != "" || strings.TrimSpace(*diskMode) != "" || strings.TrimSpace(*diskCache) != "" {
-			return fmt.Errorf("--disk, --disk-mode, and --disk-cache are only supported by the %s driver", driver.BuiltinReimsMacOSDriverID)
+		if strings.TrimSpace(*diskMode) != "" || strings.TrimSpace(*diskCache) != "" {
+			return fmt.Errorf("--disk-mode and --disk-cache are only supported by the %s driver", driver.BuiltinReimsMacOSDriverID)
+		}
+		if drv.ID() != driver.BuiltinStambhaDriverID && strings.TrimSpace(*disk) != "" {
+			return fmt.Errorf("--disk is not supported by the %s driver", drv.ID())
 		}
 		req := driver.CreateRequest{
 			DriverID: drv.ID(),
@@ -557,6 +560,7 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 		if drv.ID() == driver.BuiltinStambhaDriverID {
 			delete(req.Options, "disk_size")
 			req.Options["gpu"] = *gpu
+			req.Options["raw_disk"] = *disk
 			for key, value := range stambhaOpts {
 				req.Options[key] = value
 			}
@@ -637,7 +641,8 @@ func registerStambhaVMFlags(fs *flag.FlagSet, disk *string) map[string]stambhaVM
 	boot := fs.String("boot-volume", "", "Stambha boot folder containing EFI/stela/stela.cfg")
 	usb := fs.String("usb-image", "", "Stambha RAW boot image")
 	bus := fs.String("media-bus", "", "Stambha RAW boot image bus (usb or nvme)")
-	if disk == nil {
+	sharedDisk := disk != nil
+	if !sharedDisk {
 		disk = fs.String("disk", "", "Stambha writable RAW or QCOW2 virtual disk")
 	}
 	fs.StringVar(disk, "raw-disk", "", "Alias for --disk")
@@ -645,7 +650,7 @@ func registerStambhaVMFlags(fs *flag.FlagSet, disk *string) map[string]stambhaVM
 	hosted := fs.Bool("hosted-gpu", true, "Use Reims vGPU for a Stambha VM")
 	headless := fs.Bool("headless", false, "Run Stambha without a display window")
 	args := fs.String("stela-args", "", "Additional Stambha options for a boot folder")
-	return map[string]stambhaVMFlag{
+	flags := map[string]stambhaVMFlag{
 		"boot-volume": {"boot_volume", func() any { return *boot }},
 		"usb-image":   {"usb_image", func() any { return *usb }},
 		"media-bus":   {"media_bus", func() any { return *bus }},
@@ -656,6 +661,10 @@ func registerStambhaVMFlags(fs *flag.FlagSet, disk *string) map[string]stambhaVM
 		"headless":    {"display", func() any { return !*headless }},
 		"stela-args":  {"stela_args", func() any { return *args }},
 	}
+	if sharedDisk {
+		delete(flags, "disk")
+	}
+	return flags
 }
 
 func collectStambhaVMFlags(fs *flag.FlagSet, declared map[string]stambhaVMFlag) map[string]any {
