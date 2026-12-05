@@ -68,6 +68,12 @@ export type I18nKey =
   | "appVersionTitle"
   | "appearance"
   | "appliesNextStart"
+  | "armRestoreDownload"
+  | "armRestoreDownloaded"
+  | "armRestoreGroup"
+  | "armRestoreMediaHint"
+  | "armRestoreVersion"
+  | "armRuntimeLabel"
   | "attachGuestTools"
   | "attachInstaller"
   | "audioBackendAuto"
@@ -1189,4 +1195,5 @@ export type I18nKey =
   | "wizardBasics"
   | "wizardDriverGroup"
   | "wizardDriverType"
-  | "wizardTitle";
+  | "wizardTitle"
+  | "x86RuntimeLabel";

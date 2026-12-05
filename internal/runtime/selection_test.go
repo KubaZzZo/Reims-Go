@@ -190,3 +190,16 @@ func TestNonWindowsIgnoresSavedQEMUASLR(t *testing.T) {
 		t.Fatalf("lost runtime selection or portable preference: %+v, %v", saved, err)
 	}
 }
+
+func TestSelectionDoesNotActivateARMRuntimeForX86(t *testing.T) {
+	cfg := config.Config{DataRoot: t.TempDir(), ActiveRuntime: "intel"}
+	writeFakeRuntime(t, filepath.Join(cfg.RuntimesDir(), "intel"), Manifest{Commit: "intel"})
+	writeFakeRuntime(t, filepath.Join(cfg.RuntimesDir(), StambhaKind, "arm"), Manifest{Commit: "arm", Kind: StambhaKind})
+
+	for _, ref := range []string{"arm", StambhaKind + "/arm"} {
+		got, err := requestedSelection(cfg, ref, nil)
+		if !errors.Is(err, ErrNotFound) || got.ActiveRuntime != cfg.ActiveRuntime {
+			t.Fatalf("select %q: active = %q, err = %v", ref, got.ActiveRuntime, err)
+		}
+	}
+}

@@ -237,6 +237,8 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
                 <div className="row-main">
                   <div className="row-title">
                     <span className="mono">{stambha ? rt.manifest.name || rt.commit : rt.commit}</span>
+                    {(stambha || !rt.kind || rt.kind === 'reims-vgpu') &&
+                      <span className="badge rg-p-badge">{tr(stambha ? 'armRuntimeLabel' : 'x86RuntimeLabel')}</span>}
                     {!stambha && latestRuntimeCommit && sameRuntimeId(rt.commit, latestRuntimeCommit) && (
                       <span className="badge rg-p-badge badge-ok">{tr('runtimeLatestBadge')}</span>
                     )}

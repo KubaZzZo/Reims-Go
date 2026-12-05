@@ -246,6 +246,9 @@ export const InstallersPage: React.FC<Props> = ({
         active,
       }
     }
+    if (kind === 'arm-ipsw') {
+      return { key: `active-${task.id}`, title: task.subject, version, kind: 'ipsw', active }
+    }
     return {
       key: `active-${taskInstallerKey(task) || task.id}`,
       title: formatOnlineTitle(version),

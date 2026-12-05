@@ -118,6 +118,10 @@ export function DownloadAppUpdate() {
   return window['go']['app']['App']['DownloadAppUpdate']();
 }
 
+export function DownloadARMImage() {
+  return window['go']['app']['App']['DownloadARMImage']();
+}
+
 export function DownloadInstaller(arg1) {
   return window['go']['app']['App']['DownloadInstaller'](arg1);
 }

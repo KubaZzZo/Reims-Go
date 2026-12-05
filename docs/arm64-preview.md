@@ -12,12 +12,14 @@ macOS 27.2.1 的实验配置使用 8 个 vCPU 和 16 GiB 内存。首次登录�
 
 ## 启动
 
-在客户端的运行时页面导入 ARM 运行时包。新建虚拟机时选择「macOS ARM64（预览）」，填写启动目录和虚拟磁盘路径，创建后点击启动。GPU 加速窗口由运行时打开。
+在运行时页面导入 ARM64 预览包。它以 `stambha-hosted` 类型单独安装。Intel 虚拟机继续绑定选中的 x86-64 运行时，ARM 虚拟机自动使用已安装且兼容的 ARM64 运行时。
+
+新建虚拟机时选择「macOS ARM64（预览）」。可从 Apple 下载 macOS 27.2.1 恢复镜像，下载支持暂停和续传，文件保存到数据目录的 `images/arm64`，完成后核对 SHA-256。本预览需要先将 IPSW 制作成 Stambha 启动介质。填写准备好的启动目录及对应的可写磁盘路径后即可创建和启动。GPU 加速窗口由运行时打开。
 
 也可在 PowerShell 中操作。将示例路径替换成自己的文件位置。
 
 ```powershell
-.\reims-go.exe runtime install .\reims-stambha-runtime-win-x64-stambha-arm64-preview.1.tar.zst
+.\reims-go.exe runtime install .\reims-stambha-runtime-win-x64-stambha-arm64-preview.2.tar.zst
 .\reims-go.exe vm create --driver builtin.driver.stambha --boot-volume .\arm-boot --disk .\arm-system.qcow2 --cpus 8 --memory 16G arm-macos
 .\reims-go.exe vm start --driver builtin.driver.stambha arm-macos
 .\reims-go.exe vm stop --driver builtin.driver.stambha arm-macos

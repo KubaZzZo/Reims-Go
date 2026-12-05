@@ -117,6 +117,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
     api.ListDrivers().then((list) => { if (live) setDrivers(list ?? []) }).catch((e) => console.warn('[wizard] ListDrivers failed:', e))
     return () => { live = false }
   }, [])
+  const armImageTask = [...tasks].reverse().find((task) => task.installer_kind === 'arm-ipsw')
   const activeDriver = drivers.find((d) => d.id === driverID)
   const isCustomDriver = driverID !== BUILTIN_MACOS_DRIVER && !!activeDriver
 
@@ -330,7 +331,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
                     <PopupSelect
                       label={tr('wizardDriverType')}
                       value={driverID}
-                      options={drivers.filter((d) => initialDriverID !== STAMBHA_DRIVER_ID || d.id !== BUILTIN_MACOS_DRIVER).map((d) => ({
+                      options={drivers.map((d) => ({
                         value: d.id,
                         label: locText(d.name, locale, d.id),
                       }))}
@@ -348,6 +349,19 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
                     control={<input className="input rg-p-input" value={opts.name} onChange={(e) => set({ name: e.target.value })} />}
                   />
                 </SetGroup>
+                {driverID === STAMBHA_DRIVER_ID && (
+                  <SetGroup title={tr('armRestoreGroup')}>
+                    <SetRow title={tr('armRestoreVersion')} desc={tr('armRestoreMediaHint')} control={
+                      <Button busy={armImageTask?.status === 'running'} onClick={() => {
+                        setErr('')
+                        void api.DownloadARMImage().catch((e) => setErr(parseAppError(e).summary))
+                      }}>{tr('armRestoreDownload')}</Button>
+                    } />
+                    {armImageTask?.status === 'done' && armImageTask.result && (
+                      <SetRow title={tr('armRestoreDownloaded')} desc={<span className="mono path-text">{armImageTask.result}</span>} />
+                    )}
+                  </SetGroup>
+                )}
                 {activeDriver.create_schema && (
                   <Suspense fallback={null}>
                     <SchemaForm

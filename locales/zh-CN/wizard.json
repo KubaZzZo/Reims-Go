@@ -89,5 +89,12 @@
   "wizardBasics": "基本信息",
   "offlineListFailedDetail": "无法读取 Apple 的版本列表：{err}",
   "setupLangPackOffer": "同时安装「{name}」",
-  "setupLangPackFailed": "语言包安装失败，可稍后在插件页重试"
+  "setupLangPackFailed": "语言包安装失败，可稍后在插件页重试",
+  "armRestoreGroup": "ARM 恢复镜像",
+  "armRestoreVersion": "macOS 27.2.1 (26B131) · 25.6 GB",
+  "armRestoreMediaHint": "从 Apple 下载 IPSW。创建虚拟机时，请在下方选择已制作的 Stambha 启动介质和可写虚拟磁盘。",
+  "armRestoreDownload": "下载 IPSW",
+  "armRestoreDownloaded": "已下载的 IPSW",
+  "armRuntimeLabel": "ARM64 来宾",
+  "x86RuntimeLabel": "x86-64 来宾"
 }

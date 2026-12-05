@@ -518,7 +518,7 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 	logs := fs.Bool("logs", true, "Keep graphics and serial logs")
 	guestLang := fs.String("guest-lang", defaultMacOSGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 	start := fs.Bool("start", false, "Start VM immediately after creation")
-	stambhaFlags := registerStambhaVMFlags(fs)
+	stambhaFlags := registerStambhaVMFlags(fs, disk)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -588,7 +588,7 @@ func vmSet(ctx context.Context, cfg *config.Config, args []string) error {
 	audioBackend := fs.String("audio-backend", "", "Audio backend (auto, dsound, none, wav)")
 	guestLang := fs.String("guest-lang", "", "macOS boot/recovery language prev-lang:kbd")
 	nestedVirt := fs.Bool("nested-virt", false, "Enable nested virtualization on the next cold start (macOS only)")
-	stambhaFlags := registerStambhaVMFlags(fs)
+	stambhaFlags := registerStambhaVMFlags(fs, nil)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -633,11 +633,13 @@ type stambhaVMFlag struct {
 	value  func() any
 }
 
-func registerStambhaVMFlags(fs *flag.FlagSet) map[string]stambhaVMFlag {
+func registerStambhaVMFlags(fs *flag.FlagSet, disk *string) map[string]stambhaVMFlag {
 	boot := fs.String("boot-volume", "", "Stambha boot folder containing EFI/stela/stela.cfg")
 	usb := fs.String("usb-image", "", "Stambha RAW boot image")
 	bus := fs.String("media-bus", "", "Stambha RAW boot image bus (usb or nvme)")
-	disk := fs.String("disk", "", "Stambha writable RAW or QCOW2 virtual disk")
+	if disk == nil {
+		disk = fs.String("disk", "", "Stambha writable RAW or QCOW2 virtual disk")
+	}
 	fs.StringVar(disk, "raw-disk", "", "Alias for --disk")
 	accelerator := fs.String("accelerator", "", "Stambha accelerator (whpx or tcg)")
 	hosted := fs.Bool("hosted-gpu", true, "Use Reims vGPU for a Stambha VM")
