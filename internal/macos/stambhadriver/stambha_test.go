@@ -495,3 +495,44 @@ func assertEnvVal(t *testing.T, env []string, key, want string) {
 		t.Fatalf("env %s = %q, want %q (env=%v)", key, got, want, env)
 	}
 }
+
+type shutdownRecorder struct {
+	commands []string
+	onHold   func()
+}
+
+func (r *shutdownRecorder) Execute(command string, args any) error {
+	data, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	r.commands = append(r.commands, command+" "+string(data))
+	if command == "send-key" && r.onHold != nil {
+		r.onHold()
+	}
+	return nil
+}
+
+func TestRequestStambhaShutdown(t *testing.T) {
+	const hold = "send-key " + `{"hold-time":2500,"keys":[{"data":"ctrl","type":"qcode"},{"data":"alt","type":"qcode"},{"data":"meta_l","type":"qcode"}]}`
+	t.Run("holds all modifiers before one power pulse", func(t *testing.T) {
+		qmp := &shutdownRecorder{}
+		if err := requestStambhaShutdown(context.Background(), qmp); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{hold, "system_powerdown null"}; !slices.Equal(qmp.commands, want) {
+			t.Fatalf("QMP commands = %v, want %v", qmp.commands, want)
+		}
+	})
+	t.Run("cancellation prevents the power pulse", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		qmp := &shutdownRecorder{onHold: cancel}
+		if err := requestStambhaShutdown(ctx, qmp); !errors.Is(err, context.Canceled) {
+			t.Fatalf("shutdown error = %v, want context cancellation", err)
+		}
+		if !slices.Equal(qmp.commands, []string{hold}) {
+			t.Fatalf("unexpected QMP commands after cancellation: %v", qmp.commands)
+		}
+	})
+}

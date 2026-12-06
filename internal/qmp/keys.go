@@ -120,6 +120,16 @@ func SendKey(q Executor, key string, down bool) error {
 	return sendKeys(q, down, key)
 }
 
+// HoldKeys presses keys together and lets QEMU release them after hold,
+// including when the caller disconnects before the timer fires.
+func HoldKeys(q Executor, hold time.Duration, keys ...string) error {
+	keyData := make([]map[string]string, 0, len(keys))
+	for _, key := range keys {
+		keyData = append(keyData, map[string]string{"type": "qcode", "data": key})
+	}
+	return q.Execute("send-key", map[string]any{"keys": keyData, "hold-time": hold.Milliseconds()})
+}
+
 // ReleaseInputs clears held keys and pointer buttons in one QMP input report.
 func ReleaseInputs(q Executor, keys, buttons []string) error {
 	if q == nil {

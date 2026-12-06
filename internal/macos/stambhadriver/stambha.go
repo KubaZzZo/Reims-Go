@@ -822,18 +822,46 @@ func (d *StambhaDriver) Stop(ctx context.Context, name string, force bool, _, _ 
 		if err != nil {
 			return err
 		}
-		defer conn.Close()
-		if err := conn.Execute("system_powerdown", nil); err != nil {
+		err = requestStambhaShutdown(ctx, conn)
+		_ = conn.Close()
+		// Stela interprets two power-button pulses within three seconds as a
+		// held hardware button. Keep the VM lock across that interval even
+		// if the caller cancels or QMP cannot confirm delivery.
+		retryAfter := time.Now().Add(4 * time.Second)
+		defer func() { time.Sleep(time.Until(retryAfter)) }()
+		if err != nil {
 			return err
 		}
-		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+		wait, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
 		err = host.WaitProcessExit(wait, uint32(proc.PID), "qemu-system-x86_64.exe")
 		if errors.Is(err, context.DeadlineExceeded) {
-			return fmt.Errorf("macOS is still running. Shut down from the Apple menu or explicitly force stop the VM (%w)", err)
+			return fmt.Errorf("macOS did not finish shutting down. Check the VM for apps that need attention or shut down from the Apple menu (%w)", err)
 		}
 		return err
 	})
+}
+
+func requestStambhaShutdown(ctx context.Context, conn qmp.Executor) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Stela turns system_powerdown into an SMC power-button pulse. With
+	// Control, Option and Command held, macOS performs an orderly shutdown
+	// and can prompt the user to save work. One timed QMP command releases
+	// the modifiers even if the connection is interrupted.
+	if err := qmp.HoldKeys(conn, 2500*time.Millisecond, "ctrl", "alt", "meta_l"); err != nil {
+		return err
+	}
+	// Let the virtual keyboard deliver the modifiers before the SMC pulse.
+	timer := time.NewTimer(650 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return conn.Execute("system_powerdown", nil)
+	}
 }
 
 func (d *StambhaDriver) Delete(_ context.Context, name string, keepFiles bool, _, _ io.Writer) error {
