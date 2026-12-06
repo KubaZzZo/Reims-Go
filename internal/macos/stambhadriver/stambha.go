@@ -830,6 +830,9 @@ func (d *StambhaDriver) Stop(ctx context.Context, name string, force bool, _, _ 
 		retryAfter := time.Now().Add(4 * time.Second)
 		defer func() { time.Sleep(time.Until(retryAfter)) }()
 		if err != nil {
+			if live, checkErr := stambhaLiveProcess(dir); checkErr == nil && live.PID == 0 {
+				return nil
+			}
 			return err
 		}
 		wait, cancel := context.WithTimeout(ctx, 90*time.Second)
@@ -842,26 +845,34 @@ func (d *StambhaDriver) Stop(ctx context.Context, name string, force bool, _, _ 
 	})
 }
 
-func requestStambhaShutdown(ctx context.Context, conn qmp.Executor) error {
+func requestStambhaShutdown(ctx context.Context, conn qmp.Executor) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// Stela turns system_powerdown into an SMC power-button pulse. With
-	// Control, Option and Command held, macOS performs an orderly shutdown
-	// and can prompt the user to save work. One timed QMP command releases
-	// the modifiers even if the connection is interrupted.
-	if err := qmp.HoldKeys(conn, 2500*time.Millisecond, "ctrl", "alt", "meta_l"); err != nil {
+	// Stela translates system_powerdown into an SMC power-button pulse.
+	// Send the three modifiers in the same input report before the pulse.
+	// macOS can then perform an orderly shutdown and prompt to save work.
+	keys := []string{"ctrl", "alt", "meta_l"}
+	defer func() { err = errors.Join(err, qmp.ReleaseInputs(conn, keys, nil)) }()
+	if err := qmp.PressKeys(conn, keys...); err != nil {
 		return err
 	}
-	// Let the virtual keyboard deliver the modifiers before the SMC pulse.
 	timer := time.NewTimer(650 * time.Millisecond)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-timer.C:
-		return conn.Execute("system_powerdown", nil)
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := conn.Execute("system_powerdown", nil); err != nil {
+		return err
+	}
+	// Keep the modifiers down while Stela and the guest handle the pulse.
+	time.Sleep(1500 * time.Millisecond)
+	return nil
 }
 
 func (d *StambhaDriver) Delete(_ context.Context, name string, keepFiles bool, _, _ io.Writer) error {

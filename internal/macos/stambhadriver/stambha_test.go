@@ -507,20 +507,21 @@ func (r *shutdownRecorder) Execute(command string, args any) error {
 		return err
 	}
 	r.commands = append(r.commands, command+" "+string(data))
-	if command == "send-key" && r.onHold != nil {
+	if command == "input-send-event" && len(r.commands) == 1 && r.onHold != nil {
 		r.onHold()
 	}
 	return nil
 }
 
 func TestRequestStambhaShutdown(t *testing.T) {
-	const hold = "send-key " + `{"hold-time":2500,"keys":[{"data":"ctrl","type":"qcode"},{"data":"alt","type":"qcode"},{"data":"meta_l","type":"qcode"}]}`
+	const hold = "input-send-event " + `{"events":[{"data":{"down":true,"key":{"data":"ctrl","type":"qcode"}},"type":"key"},{"data":{"down":true,"key":{"data":"alt","type":"qcode"}},"type":"key"},{"data":{"down":true,"key":{"data":"meta_l","type":"qcode"}},"type":"key"}]}`
+	release := strings.ReplaceAll(hold, `"down":true`, `"down":false`)
 	t.Run("holds all modifiers before one power pulse", func(t *testing.T) {
 		qmp := &shutdownRecorder{}
 		if err := requestStambhaShutdown(context.Background(), qmp); err != nil {
 			t.Fatal(err)
 		}
-		if want := []string{hold, "system_powerdown null"}; !slices.Equal(qmp.commands, want) {
+		if want := []string{hold, "system_powerdown null", release}; !slices.Equal(qmp.commands, want) {
 			t.Fatalf("QMP commands = %v, want %v", qmp.commands, want)
 		}
 	})
@@ -531,7 +532,7 @@ func TestRequestStambhaShutdown(t *testing.T) {
 		if err := requestStambhaShutdown(ctx, qmp); !errors.Is(err, context.Canceled) {
 			t.Fatalf("shutdown error = %v, want context cancellation", err)
 		}
-		if !slices.Equal(qmp.commands, []string{hold}) {
+		if !slices.Equal(qmp.commands, []string{hold, release}) {
 			t.Fatalf("unexpected QMP commands after cancellation: %v", qmp.commands)
 		}
 	})
