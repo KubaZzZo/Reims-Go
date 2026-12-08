@@ -316,6 +316,13 @@ func channelAccepts(selected, releaseChannel string) bool {
 	}
 }
 
+// isARMPreview reports whether a version belongs to the ARM preview line (vX.Y.Z-arm.N).
+// That line is published under arm-preview-* tags, which classifyRelease does not list.
+func isARMPreview(v string) bool {
+	_, _, _, pre, ok := parseSemverFull(v)
+	return ok && strings.HasPrefix(strings.ToLower(pre), "arm.")
+}
+
 func isSameBaseDevBuild(a, b string) bool {
 	aMaj, aMin, aPat, aPre, aOK := parseSemverFull(a)
 	bMaj, bMin, bPat, bPre, bOK := parseSemverFull(b)
@@ -335,6 +342,12 @@ func (s Source) CheckUpdate(ctx context.Context, current, channel string) (Updat
 	}
 	ch := NormalizeChannel(channel)
 	info := UpdateInfo{Current: current, Channel: ch}
+	if isARMPreview(current) {
+		// A mainline build does not carry the ARM preview changes, so it must not replace
+		// an ARM preview build; a later ARM preview is installed by hand.
+		info.Latest = current
+		return info, nil
+	}
 	client := s.Client
 	if client == nil {
 		client = http.DefaultClient

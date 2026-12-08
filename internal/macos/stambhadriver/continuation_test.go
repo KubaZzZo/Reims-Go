@@ -75,7 +75,7 @@ func TestParseInstallSerialRestoreProgressAndImageGap(t *testing.T) {
 func setupSupervisedVMFixture(t *testing.T, name string, profile stambhaProfile) (*StambhaDriver, string) {
 	t.Helper()
 	dataRoot := t.TempDir()
-	drv := NewStambhaDriver(func() config.Config { return config.Config{DataRoot: dataRoot} })
+	drv := NewStambhaDriver(func() config.Config { return config.Config{DataRoot: dataRoot} }, driver.ConsoleFrameImages{})
 	dir, err := drv.directory(name)
 	if err != nil {
 		t.Fatal(err)

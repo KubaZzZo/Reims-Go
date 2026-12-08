@@ -39,17 +39,13 @@ var (
 	reRestoreUnfinished      = regexp.MustCompile(`^ARM macOS (?:system restore|installation) did not finish\b`)
 )
 
-// startVM resolves the VM, then hands it to the desktop window: the
+// startVMWithWait resolves the VM, then hands it to the desktop window: the
 // one already running, or a new one in the tray (`--background`). The window
 // runs the GUI's StartVM, so a VM started from the command line gets Guest
 // Tools and the Win10 cold-reboot watcher too; both need a process that stays
 // up after this command exits.
 //
 // 显式传入管理器当前数据目录仍交给管理器；其他目录的桥接禁止直接启动。
-func startVM(ctx context.Context, cfg *config.Config, driverID, name string, viaWindow bool) error {
-	return startVMWithWait(ctx, cfg, driverID, name, viaWindow, false)
-}
-
 func startVMWithWait(ctx context.Context, cfg *config.Config, driverID, name string, viaWindow, wait bool) error {
 	svc, closeService, err := openCLILifecycle(cfg)
 	if err != nil {

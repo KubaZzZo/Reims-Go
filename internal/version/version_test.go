@@ -194,3 +194,38 @@ func TestCheckUpdateChannels(t *testing.T) {
 		t.Fatal("KeepsPreviousInstall must be false for stable and true for alpha/dev")
 	}
 }
+
+func TestCheckUpdateARMPreviewStaysOnItsLine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+			{"tag_name":"arm-preview-v0.2.15-arm.4","draft":false,"prerelease":true,"html_url":"https://example.test/arm.4","assets":[]},
+			{"tag_name":"v0.2.16","draft":false,"prerelease":false,"html_url":"https://example.test/v0.2.16","assets":[
+				{"name":"reims-go-v0.2.16-windows-amd64.zip","size":6000000,"browser_download_url":"https://example.test/stable.zip","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+			]}
+		]`))
+	}))
+	defer srv.Close()
+
+	src := Source{APIBase: srv.URL, Repo: "Nwflower/Reims-Go", Client: srv.Client()}
+
+	// An ARM preview build is not offered a mainline release on any channel.
+	for _, channel := range []string{ChannelStable, ChannelAlpha, ChannelDev} {
+		info, err := src.CheckUpdate(context.Background(), "v0.2.16-arm.1", channel)
+		if err != nil {
+			t.Fatalf("ARM preview on %s: %v", channel, err)
+		}
+		if info.HasUpdate || info.Latest != "v0.2.16-arm.1" || info.PageURL != "" || info.DownloadURL != "" {
+			t.Fatalf("ARM preview on %s = %+v, want no update", channel, info)
+		}
+	}
+
+	// A mainline build is unaffected: the arm-preview tag is invisible to it and stable is found.
+	main, err := src.CheckUpdate(context.Background(), "v0.2.15", ChannelStable)
+	if err != nil {
+		t.Fatalf("mainline: %v", err)
+	}
+	if !main.HasUpdate || main.Latest != "v0.2.16" || main.AssetName != "reims-go-v0.2.16-windows-amd64.zip" {
+		t.Fatalf("mainline = %+v, want HasUpdate=true Latest=v0.2.16", main)
+	}
+}

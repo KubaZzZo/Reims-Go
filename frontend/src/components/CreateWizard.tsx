@@ -53,6 +53,7 @@ import { Button, IconButton } from '../ui/controls'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
 import { Modal } from '../ui/dialog'
 import { api } from '../wails'
+import { plugin } from '../../wailsjs/go/models'
 import { AutoInstallDraftFields, defaultAutoInstallDraft, getAutoInstallFieldErrors, requiresAppleSLAConfirmation } from '../lib/autoInstallDraft'
 import { AppleSLAConfirmDialog } from './AppleSLAConfirmDialog'
 import { AutoInstallOCRStatusRow, AutoInstallPreflightFields } from './AutoInstallPanel'
@@ -140,11 +141,14 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
     const raw = activeDriver?.create_schema
     if (!raw || !supportsRestoreIPSW) return raw
     const hidden = armCreateMode === 'ipsw' ? IPSW_HIDDEN_MANUAL_FIELDS : MANUAL_HIDDEN_IPSW_FIELDS
-    const properties = Object.fromEntries(
-      Object.entries(raw.properties ?? {}).filter(([k]) => !hidden.has(k)),
+    // A copy of the driver's schema, made through its class so that the form keeps its type.
+    const schema = plugin.SettingsSchema.createFrom({ ...raw, properties: { ...raw.properties } })
+    schema.properties = Object.fromEntries(
+      Object.entries(schema.properties).filter(([k]) => !hidden.has(k)),
     )
     const order = raw['x-order']?.filter((k) => !hidden.has(k))
-    return { ...raw, properties, ...(order ? { 'x-order': order } : {}) }
+    if (order) schema['x-order'] = order
+    return schema
   }, [activeDriver?.create_schema, armCreateMode, supportsRestoreIPSW])
 
   const defaultGraphics = host.recommended_gpu ? 'reims-vgpu' : 'vmware-svga'
