@@ -95,11 +95,13 @@ func TestSpawnWatchInstallArguments(t *testing.T) {
 		return nil
 	}
 
-	if err := spawnWatchInstall(`D:/RgArm/ipsw-accept/data-root`, driver.BuiltinStambhaDriverID, "zero1"); err != nil {
+	// Any data root works: the spawner is replaced above, nothing is read from disk.
+	const dataRoot = "test-data-root"
+	if err := spawnWatchInstall(dataRoot, driver.BuiltinStambhaDriverID, "zero1"); err != nil {
 		t.Fatalf("spawnWatchInstall failed: %v", err)
 	}
 	want := []string{
-		"--data-root", `D:/RgArm/ipsw-accept/data-root`,
+		"--data-root", dataRoot,
 		"vm", "watch-install",
 		"--driver", driver.BuiltinStambhaDriverID,
 		"zero1",
