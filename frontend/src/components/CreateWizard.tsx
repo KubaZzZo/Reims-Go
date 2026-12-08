@@ -443,7 +443,13 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
                       }}>{tr('armRestoreDownload')}</Button>
                     } />
                     {armImageTask?.status === 'done' && armImageTask.result && (
-                      <SetRow title={tr('armRestoreDownloaded')} desc={<span className="mono path-text">{armImageTask.result}</span>} />
+                      <SetRow title={tr('armRestoreDownloaded')} desc={<span className="mono path-text">{armImageTask.result}</span>}
+                        control={activeDriver.create_schema?.properties?.restore_ipsw && (
+                          <Button onClick={() => setDriverOpts((previous) => ({
+                            ...previous, restore_ipsw: armImageTask.result, boot_volume: '', raw_disk: '', usb_image: '', stela_args: '',
+                          }))}>{tr('activate')}</Button>
+                        )}
+                      />
                     )}
                   </SetGroup>
                 )}
@@ -458,6 +464,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
                       hideFields={restoreField ? [restoreField] : undefined}
                       onChange={setDriverOpts}
                       pathFields={driverID === STAMBHA_DRIVER_ID ? {
+                        restore_ipsw: '*.ipsw',
                         boot_volume: true,
                         raw_disk: '*.qcow2;*.raw;*.img',
                         usb_image: '*.raw;*.img;*.bin',

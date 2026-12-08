@@ -100,7 +100,7 @@
   "setupLangPackFailed": "Could not install the language pack; you can retry from the Plugins page",
   "armRestoreGroup": "ARM restore image",
   "armRestoreVersion": "macOS 27.2.1 (26B131) · 25.6 GB",
-  "armRestoreMediaHint": "Download the IPSW from Apple. To create a VM, select prepared Stambha boot media and a writable virtual disk below.",
+  "armRestoreMediaHint": "Download the macOS restore image from Apple. Import an ARM64 runtime with IPSW installation support to create a VM from this image.",
   "armRestoreDownload": "Download IPSW",
   "armRestoreDownloaded": "Downloaded IPSW",
   "armRuntimeLabel": "ARM64 guest",

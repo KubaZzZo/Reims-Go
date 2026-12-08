@@ -597,6 +597,8 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 	logs := fs.Bool("logs", true, "Keep graphics and serial logs")
 	guestLang := fs.String("guest-lang", defaultMacOSGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 	start := fs.Bool("start", false, "Start VM immediately after creation")
+	restoreIPSW := fs.String("restore-ipsw", "", "Create a Stambha VM by preparing an ARM macOS IPSW")
+	developmentRestore := fs.Bool("development-restore", false, "Use experimental Stambha IPSW development restore (no Apple FDR provisioning)")
 	stambhaFlags := registerStambhaVMFlags(fs, disk)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -606,8 +608,19 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 	}
 	name := fs.Arg(0)
 	stambhaOpts := collectStambhaVMFlags(fs, stambhaFlags)
+	if strings.TrimSpace(*restoreIPSW) != "" {
+		stambhaOpts["restore_ipsw"] = *restoreIPSW
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "development-restore" {
+			stambhaOpts["development_restore"] = *developmentRestore
+		}
+	})
 	if len(stambhaOpts) > 0 && *driverID != driver.BuiltinStambhaDriverID {
 		return fmt.Errorf("Stambha VM flags require --driver %s", driver.BuiltinStambhaDriverID)
+	}
+	if *developmentRestore && strings.TrimSpace(*restoreIPSW) == "" {
+		return fmt.Errorf("--development-restore requires --restore-ipsw")
 	}
 	if *ipsw != "" && !isAppleCreateDriver(*driverID) {
 		return fmt.Errorf("--ipsw is only supported by the Apple Virtualization driver")

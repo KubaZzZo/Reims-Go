@@ -64,17 +64,21 @@ func StambhaRuntimeFiles() []string {
 }
 
 type stambhaProfile struct {
-	BootVolume string `json:"boot_volume,omitempty"`
-	USBImage   string `json:"usb_image,omitempty"`
-	Disk       string `json:"raw_disk,omitempty"`
-	MemoryMiB  int    `json:"memory_mib"`
-	CPUs       int    `json:"cpus"`
-	Display    bool   `json:"display"`
-	Accel      string `json:"accelerator,omitempty"`
-	MediaBus   string `json:"media_bus,omitempty"`
-	HostedGPU  bool   `json:"hosted_gpu,omitempty"`
-	GPU        string `json:"gpu,omitempty"`
-	StelaArgs  string `json:"stela_args,omitempty"`
+	RestoreIPSW        string          `json:"restore_ipsw,omitempty"`
+	DevelopmentRestore bool            `json:"development_restore,omitempty"`
+	Restore            *stambhaInstall `json:"restore,omitempty"`
+	GuestNet           bool            `json:"restore_guest_network,omitempty"`
+	BootVolume         string          `json:"boot_volume,omitempty"`
+	USBImage           string          `json:"usb_image,omitempty"`
+	Disk               string          `json:"raw_disk,omitempty"`
+	MemoryMiB          int             `json:"memory_mib"`
+	CPUs               int             `json:"cpus"`
+	Display            bool            `json:"display"`
+	Accel              string          `json:"accelerator,omitempty"`
+	MediaBus           string          `json:"media_bus,omitempty"`
+	HostedGPU          bool            `json:"hosted_gpu,omitempty"`
+	GPU                string          `json:"gpu,omitempty"`
+	StelaArgs          string          `json:"stela_args,omitempty"`
 }
 
 type stambhaPlan struct {
@@ -97,7 +101,7 @@ func (*StambhaDriver) RuntimeAPIRange() string { return stambhaAPI }
 func (*StambhaDriver) Capabilities() []string {
 	return []string{"guest.arm64", "serial_log", driver.CapAffinity}
 }
-func (d *StambhaDriver) CreateSchema() *plugin.SettingsSchema {
+func (d *StambhaDriver) SettingsSchema() *plugin.SettingsSchema {
 	minCPUs, maxCPUs := float64(1), float64(64)
 	return &plugin.SettingsSchema{Scope: "vm", Order: []string{"boot_volume", "usb_image", "media_bus", "raw_disk", "memory", "cpus", "accelerator", "hosted_gpu", "gpu", "display", "stela_args"},
 		Properties: map[string]plugin.SettingProperty{
@@ -115,7 +119,21 @@ func (d *StambhaDriver) CreateSchema() *plugin.SettingsSchema {
 		},
 	}
 }
-func (d *StambhaDriver) SettingsSchema() *plugin.SettingsSchema { return d.CreateSchema() }
+func (d *StambhaDriver) CreateSchema() *plugin.SettingsSchema {
+	schema := d.SettingsSchema()
+	if _, err := d.installRuntime(); err == nil {
+		schema.Order = append([]string{"restore_ipsw", "development_restore"}, schema.Order...)
+		schema.Properties["restore_ipsw"] = plugin.SettingProperty{
+			Type: "string", Title: plugin.LocalizedText{ZhCN: "IPSW 安装镜像", EnUS: "IPSW installer image"},
+		}
+		schema.Properties["development_restore"] = plugin.SettingProperty{
+			Type:    "boolean",
+			Title:   plugin.LocalizedText{ZhCN: "实验性开发恢复模式（无 Apple FDR 设备配置）", EnUS: "Experimental development restore (no Apple FDR provisioning)"},
+			Default: false,
+		}
+	}
+	return schema
+}
 
 func stambhaRoot(cfg config.Config) string { return filepath.Join(cfg.XDGDataDir(), "stambha", "vms") }
 
@@ -156,6 +174,12 @@ func stambhaOptions(options map[string]any) (stambhaProfile, error) {
 	case "usb", "nvme":
 	default:
 		return stambhaProfile{}, fmt.Errorf("unsupported Stambha boot image bus %q", input.MediaBus)
+	}
+	input.Restore = nil
+	input.GuestNet = false
+	input.RestoreIPSW = strings.TrimSpace(input.RestoreIPSW)
+	if input.DevelopmentRestore && input.RestoreIPSW == "" {
+		return stambhaProfile{}, errors.New("development restore requires an IPSW installer image")
 	}
 	input.BootVolume = strings.TrimSpace(input.BootVolume)
 	input.USBImage = strings.TrimSpace(input.USBImage)
@@ -416,6 +440,12 @@ func (d *StambhaDriver) ValidateCreate(_ context.Context, req driver.CreateReque
 	}
 	profile, err := stambhaOptions(req.Options)
 	if err == nil {
+		if profile.RestoreIPSW != "" {
+			if err := d.validateRestoreSource(profile); err != nil {
+				return []driver.ValidationIssue{{Field: "restore_ipsw", Message: err.Error()}}
+			}
+			return nil
+		}
 		err = stambhaValidateMedia(dir, &profile)
 	}
 	if err != nil {
@@ -424,15 +454,12 @@ func (d *StambhaDriver) ValidateCreate(_ context.Context, req driver.CreateReque
 	return nil
 }
 
-func (d *StambhaDriver) Create(ctx context.Context, req driver.CreateRequest, stdout, _ io.Writer) error {
+func (d *StambhaDriver) Create(ctx context.Context, req driver.CreateRequest, stdout, stderr io.Writer) error {
 	if issues := d.ValidateCreate(ctx, req); len(issues) > 0 {
 		return errors.New(issues[0].Message)
 	}
 	profile, _ := stambhaOptions(req.Options)
 	dir, _ := d.directory(req.Name)
-	if err := stambhaValidateMedia(dir, &profile); err != nil {
-		return err
-	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -444,6 +471,14 @@ func (d *StambhaDriver) Create(ctx context.Context, req driver.CreateRequest, st
 	if _, err := os.Lstat(filepath.Join(dir, stambhaProfileName)); err == nil {
 		return fmt.Errorf("Stambha VM %q already exists", req.Name)
 	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if profile.RestoreIPSW != "" {
+		if err := d.prepareRestore(ctx, dir, &profile, stdout, stderr); err != nil {
+			return err
+		}
+	}
+	if err := stambhaValidateMedia(dir, &profile); err != nil {
 		return err
 	}
 	if err := driver.WriteOwnerDriver(dir, d.ID()); err != nil {
@@ -562,13 +597,17 @@ func (d *StambhaDriver) updatedProfile(dir string, changes map[string]any) (stam
 		if _, ok := options[key]; !ok {
 			return profile, fmt.Errorf("unknown Stambha setting %q", key)
 		}
+		if profile.Restore != nil && (key == "boot_volume" || key == "usb_image" || key == "raw_disk" || key == "media_bus") {
+			return profile, errors.New("installation media cannot be changed while ARM macOS installation is pending")
+		}
 		options[key] = value
 	}
-	profile, err = stambhaOptions(options)
+	updated, err := stambhaOptions(options)
 	if err == nil {
-		err = stambhaValidateMedia(dir, &profile)
+		updated.Restore, updated.GuestNet = profile.Restore, profile.GuestNet
+		err = stambhaValidateMedia(dir, &updated)
 	}
-	return profile, err
+	return updated, err
 }
 
 func (d *StambhaDriver) Set(_ context.Context, req driver.SetRequest, _, _ io.Writer) error {
@@ -681,6 +720,14 @@ func (d *StambhaDriver) Start(ctx context.Context, req driver.StartRequest) (dri
 		if err != nil {
 			return err
 		}
+		if err := completeRestore(dir, &profile); err != nil {
+			return err
+		}
+		launchProfile := profile
+		if profile.Restore != nil {
+			launchProfile.HostedGPU = false
+			launchProfile.Display = false
+		}
 		memoryGB := float64(profile.MemoryMiB) / 1024
 		if available, ok := host.CommitAvailGB(); ok && memoryGB+host.StartMarginGB > available {
 			cfg := d.config()
@@ -706,7 +753,7 @@ func (d *StambhaDriver) Start(ctx context.Context, req driver.StartRequest) (dri
 		if err := checkStambhaDiskOwners(name, profile.Disk, vms); err != nil {
 			return err
 		}
-		plan, env, qemuBinDir, qemuShareDir, err := d.launchPlan(ctx, dir, profile)
+		plan, env, qemuBinDir, qemuShareDir, err := d.launchPlan(ctx, dir, launchProfile)
 		if err != nil {
 			return err
 		}
@@ -734,7 +781,7 @@ func (d *StambhaDriver) Start(ctx context.Context, req driver.StartRequest) (dri
 				return errors.New("the boot image must be RAW")
 			}
 		}
-		args := rewriteStambhaArgs(plan.Args, profile, qemuShareDir, diskFormat == "qcow2", sock)
+		args := rewriteStambhaArgs(plan.Args, launchProfile, qemuShareDir, diskFormat == "qcow2", sock)
 		cfg := d.config()
 		rep := host.Inspect(cfg.DataRoot)
 		if profile.Accel == "whpx" && rep.WHPX != host.WHPXReady {
@@ -746,7 +793,7 @@ func (d *StambhaDriver) Start(ctx context.Context, req driver.StartRequest) (dri
 				recommendedICD = rec.VulkanICD
 			}
 		}
-		env = applyStambhaEnv(env, qemuBinDir, profile, recommendedICD)
+		env = applyStambhaEnv(env, qemuBinDir, launchProfile, recommendedICD)
 		cmd := exec.Command(plan.Exe, args...)
 		cmd.Dir, cmd.Env = plan.Dir, env
 		log, err := os.OpenFile(filepath.Join(dir, "qemu.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
@@ -755,8 +802,17 @@ func (d *StambhaDriver) Start(ctx context.Context, req driver.StartRequest) (dri
 		}
 		defer log.Close()
 		cmd.Stdout, cmd.Stderr = log, log
+		if profile.Restore != nil {
+			if err := beginRestore(dir, &profile); err != nil {
+				return err
+			}
+		}
 		pid, err := stambhaStartProcess(cmd, dir)
 		if err != nil {
+			if profile.Restore != nil {
+				profile.Restore.Started = false
+				err = errors.Join(err, driver.WriteVMRecord(dir, stambhaProfileName, profile))
+			}
 			return err
 		}
 		if line, _ := vmstart.ApplyVMAffinity(cfg.Locale, rep, dir, cfg.AutoPinPCores, pid, profile.CPUs, false); line != "" && stdout != nil {
@@ -1061,6 +1117,14 @@ func rewriteStambhaArgs(rawArgs []string, profile stambhaProfile, qemuShareDir s
 	} else if !profile.Display {
 		out = append(out, "-device", "VGA")
 	}
+	if profile.Restore != nil || profile.GuestNet {
+		out = append(out, "-netdev", "user,id=stela-net", "-device", "virtio-net-pci,netdev=stela-net,romfile=")
+	}
+	if profile.Restore != nil {
+		// Restart through the client after restore so the installer cannot
+		// boot again and erase the disk it just prepared.
+		out = append(out, "-no-reboot")
+	}
 	if qemuShareDir != "" {
 		out = append(out, "-L", qemuShareDir)
 	}
@@ -1227,6 +1291,9 @@ func stageStambhaBootVolume(srcDir, vmDir, runtimeEFI string, profile stambhaPro
 	flags := strings.TrimSpace(string(raw))
 	combined := flags + " " + profile.StelaArgs
 	var extra []string
+	if profile.GuestNet && !stambhaHasFlag(combined, "--guest-network") {
+		extra = append(extra, "--guest-network")
+	}
 	if profile.HostedGPU {
 		if !stambhaHasFlag(combined, "--hosted-reims-base") {
 			extra = append(extra, "--hosted-reims-base", stambhaHostedReimsBase)
