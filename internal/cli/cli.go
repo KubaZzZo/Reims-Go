@@ -454,7 +454,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|suspend|resume|discard-suspend|delete|eject|type|resize|compact|provision|autoinstall>")
+		return fmt.Errorf("usage: reims-go vm <list|create|set|start|watch-install|stop|suspend|resume|discard-suspend|delete|eject|type|resize|compact|provision|autoinstall>")
 	}
 	ctx := context.Background()
 
@@ -483,11 +483,17 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	case "set":
 		return vmSet(ctx, cfg, args[1:])
 	case "start":
+		driverID, name, wait, err := parseVMStartArgs(args)
+		if err != nil {
+			return err
+		}
+		return startVMWithWait(ctx, cfg, driverID, name, viaWindow, wait)
+	case "watch-install":
 		driverID, name, err := parseVMTarget(args)
 		if err != nil {
 			return err
 		}
-		return startVM(ctx, cfg, driverID, name, viaWindow)
+		return watchInstallVM(ctx, cfg, driverID, name)
 	case "stop":
 		fs := flag.NewFlagSet("vm stop", flag.ContinueOnError)
 		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
@@ -580,6 +586,20 @@ func parseVMTarget(args []string) (driverID, name string, err error) {
 	return driverID, fs.Arg(0), nil
 }
 
+// parseVMStartArgs parses "start [--driver <id>] [--wait] <name>".
+func parseVMStartArgs(args []string) (driverID, name string, wait bool, err error) {
+	fs := flag.NewFlagSet("vm start", flag.ContinueOnError)
+	fs.StringVar(&driverID, "driver", "", "Owning driver ID when VM names are ambiguous")
+	fs.BoolVar(&wait, "wait", false, "Wait until installation and automatic restarts open the first VM window")
+	if err := fs.Parse(args[1:]); err != nil {
+		return "", "", false, err
+	}
+	if fs.NArg() < 1 {
+		return "", "", false, fmt.Errorf("usage: reims-go vm start [--driver <id>] [--wait] <name>")
+	}
+	return driverID, fs.Arg(0), wait, nil
+}
+
 func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) error {
 	fs := flag.NewFlagSet("vm create", flag.ContinueOnError)
 	driverID := fs.String("driver", defaultCreateDriver(), "Guest VM driver ID")
@@ -597,6 +617,7 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 	logs := fs.Bool("logs", true, "Keep graphics and serial logs")
 	guestLang := fs.String("guest-lang", defaultMacOSGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 	start := fs.Bool("start", false, "Start VM immediately after creation")
+	wait := fs.Bool("wait", false, "With --start, wait until installation and automatic restarts open the first VM window")
 	restoreIPSW := fs.String("restore-ipsw", "", "Create a Stambha VM by preparing an ARM macOS IPSW")
 	developmentRestore := fs.Bool("development-restore", false, "Use experimental Stambha IPSW development restore (no Apple FDR provisioning)")
 	stambhaFlags := registerStambhaVMFlags(fs, disk)
@@ -605,6 +626,9 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 	}
 	if fs.NArg() < 1 {
 		return fmt.Errorf("usage: reims-go vm create [flags] <name>")
+	}
+	if *wait && !*start {
+		return fmt.Errorf("--wait requires --start")
 	}
 	name := fs.Arg(0)
 	stambhaOpts := collectStambhaVMFlags(fs, stambhaFlags)
@@ -634,7 +658,14 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 		if err != nil {
 			return err
 		}
-		defer mgr.Close()
+		closed := false
+		closeMgr := func() {
+			if !closed {
+				closed = true
+				mgr.Close()
+			}
+		}
+		defer closeMgr()
 		drv, err := router.DriverByID(*driverID)
 		if err != nil {
 			return err
@@ -670,13 +701,13 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 			return err
 		}
 		if *start {
-			svc := lifecycle.New(mgr.Registry(), router, nil)
-			_, err := svc.Start(ctx, driver.NewVMRef(drv.ID(), name), os.Stdout, os.Stderr)
-			return err
+			drvID := drv.ID()
+			closeMgr()
+			return startVMWithWait(ctx, cfg, drvID, name, viaWindow, *wait)
 		}
 		return nil
 	}
-	return createMacOSVM(ctx, cfg, loc, macOSCreateOptions{Name: name, Dir: *dir, MacOS: *macos, CPUs: *cpus, Memory: *mem, DiskSize: *diskSize, Disk: *disk, DiskMode: *diskMode, DiskCache: *diskCache, GPU: *gpu, Capture: *capture, Logs: *logs, GuestLang: *guestLang}, *start, viaWindow)
+	return createMacOSVM(ctx, cfg, loc, macOSCreateOptions{Name: name, Dir: *dir, MacOS: *macos, CPUs: *cpus, Memory: *mem, DiskSize: *diskSize, Disk: *disk, DiskMode: *diskMode, DiskCache: *diskCache, GPU: *gpu, Capture: *capture, Logs: *logs, GuestLang: *guestLang}, *start, *wait, viaWindow)
 }
 
 func vmSet(ctx context.Context, cfg *config.Config, args []string) error {

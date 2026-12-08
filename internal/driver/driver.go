@@ -100,6 +100,14 @@ type PhaseReporter interface {
 	Phase(ctx context.Context, name string) (string, error)
 }
 
+// InstallSupervisor is an optional interface for drivers that supervise
+// multi-boot guest installations across process restarts.
+type InstallSupervisor interface {
+	NeedsContinuation(name string) (bool, error)
+	NeedsAutoContinue(name string) (bool, error)
+	SuperviseInstall(ctx context.Context, name string, opts SuperviseOptions) error
+}
+
 // DriverMetadata is an optional interface exposing manifest-level console
 // metadata of a driver.
 type DriverMetadata interface {

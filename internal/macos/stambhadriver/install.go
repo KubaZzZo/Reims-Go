@@ -14,20 +14,34 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/host"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
 const (
 	stambhaInstallTool               = "bin/stela-dev.exe"
+	stambhaMinRestoreFreeGB          = 86.0
 	stockRestoreCompleteMarker       = "INSTALL protocol complete; restart into recoveryOS (Stela)"
 	developmentRestoreCompleteMarker = "DEVELOPMENT INSTALL protocol complete; TSS enabled, FDR offline/unprovisioned; installed boot remains unqualified"
+	restoreUnfinishedErrorText       = "ARM macOS system restore did not finish (the process exited or was reset while writing); start the VM again to run the restore from the beginning"
 )
+
+type restoreUnfinishedError struct{}
+
+func (restoreUnfinishedError) Error() string {
+	return restoreUnfinishedErrorText
+}
+
+var errRestoreUnfinished error = restoreUnfinishedError{}
 
 type stambhaInstall struct {
 	BootVolume         string `json:"boot_volume"`
 	LogOffset          int64  `json:"log_offset"`
 	Started            bool   `json:"started"`
 	DevelopmentRestore bool   `json:"development_restore,omitempty"`
+	StartedAt          string `json:"started_at,omitempty"`
+	LastError          string `json:"last_error,omitempty"`
+	UserStopped        bool   `json:"user_stopped,omitempty"`
 }
 
 type stambhaInstallReceipt struct {
@@ -36,6 +50,13 @@ type stambhaInstallReceipt struct {
 	BootVolume         string `json:"boot_volume"`
 	Disk               string `json:"disk"`
 	DevelopmentRestore bool   `json:"development_restore"`
+}
+
+func checkRestoreDiskSpace(freeGB float64) error {
+	if freeGB > 0 && freeGB < stambhaMinRestoreFreeGB {
+		return fmt.Errorf("ARM macOS IPSW installation requires at least %.0f GB of free disk space in the data folder (%.1f GB available)", stambhaMinRestoreFreeGB, freeGB)
+	}
+	return nil
 }
 
 func (d *StambhaDriver) installRuntime() (rt.Installed, error) {
@@ -58,10 +79,19 @@ func (d *StambhaDriver) validateRestoreSource(profile stambhaProfile) error {
 	if !strings.EqualFold(filepath.Ext(profile.RestoreIPSW), ".ipsw") {
 		return errors.New("select a macOS 27.2.1 IPSW file")
 	}
-	if info, err := os.Stat(profile.RestoreIPSW); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+	info, err := os.Stat(profile.RestoreIPSW)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		return errors.New("the selected IPSW is not a readable file")
 	}
-	_, err := d.installRuntime()
+	if info.Size() >= 1<<30 && d.config != nil {
+		cfg := d.config()
+		if cfg.DataRoot != "" {
+			if err := checkRestoreDiskSpace(host.Inspect(cfg.DataRoot).FreeDiskGB); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = d.installRuntime()
 	return err
 }
 
@@ -113,6 +143,7 @@ func (d *StambhaDriver) prepareRestore(ctx context.Context, dir string, profile 
 		BootVolume:         filepath.Join(output, installed.BootVolume),
 		DevelopmentRestore: profile.DevelopmentRestore,
 	}
+	profile.InstallState = nil
 	profile.RestoreIPSW = ""
 	profile.DevelopmentRestore = false
 	return nil
@@ -141,36 +172,94 @@ func completeRestore(dir string, profile *stambhaProfile) error {
 		expectedMarker = developmentRestoreCompleteMarker
 	}
 	fdrDenied := false
+	installRefused := false
+	amrError := ""
+	checkpointFail := ""
+	markerSeen := false
+	var hardFatal string
 	for scanner.Scan() {
-		if strings.Contains(scanner.Text(), "DeviceAuth get SCRT failed") {
+		line := cleanSerialLine(scanner.Text())
+		if strings.Contains(line, "DeviceAuth get SCRT failed") {
 			fdrDenied = true
 		}
-		if strings.TrimSpace(scanner.Text()) == expectedMarker {
-			profile.BootVolume = profile.Restore.BootVolume
-			profile.USBImage = ""
-			profile.Restore = nil
-			profile.RestoreIPSW = ""
-			profile.DevelopmentRestore = false
-			profile.GuestNet = true
-			return driver.WriteVMRecord(dir, stambhaProfileName, profile)
+		if code := parseNonZeroAMRError(line); code != "" {
+			amrError = code
+		}
+		if checkpointFail == "" {
+			if code := parseCheckpointFailureCode(line); code != "" {
+				checkpointFail = code
+			}
+		}
+		if strings.HasPrefix(line, "STELA FATAL") || strings.Contains(line, "STELA FATAL") {
+			hardFatal = "ARM firmware fatal error: " + line
+		}
+		if strings.HasPrefix(line, "INSTALL REFUSED") || strings.Contains(line, "INSTALL REFUSED") {
+			installRefused = true
+			hardFatal = "ARM macOS restore refused: " + line
+		}
+		if line == expectedMarker {
+			markerSeen = true
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return err
 	}
-	if fdrDenied {
-		return errors.New("Apple denied device provisioning (FDR DeviceAuth). The ARM installation could not finish.")
+	if !profile.Restore.DevelopmentRestore && !markerSeen {
+		if fdrDenied {
+			return errors.New(fdrDeniedErrorText)
+		}
+		if installRefused || amrError != "" {
+			code := amrError
+			if code == "" {
+				code = checkpointFail
+			}
+			return errors.New(formatStockRestoreRefusedError(code))
+		}
 	}
-	return errors.New("ARM macOS installation did not finish; check the serial log before retrying")
+	if hardFatal != "" {
+		return errors.New(hardFatal)
+	}
+	if markerSeen {
+		profile.BootVolume = profile.Restore.BootVolume
+		profile.USBImage = ""
+		profile.Restore = nil
+		profile.RestoreIPSW = ""
+		profile.DevelopmentRestore = false
+		profile.GuestNet = true
+		return driver.WriteVMRecord(dir, stambhaProfileName, profile)
+	}
+	return errRestoreUnfinished
+}
+
+func resetUnfinishedRestore(dir string, profile *stambhaProfile) error {
+	if profile.Restore == nil {
+		return nil
+	}
+	profile.Restore.LogOffset = 0
+	profile.Restore.Started = false
+	profile.Restore.StartedAt = ""
+	profile.Restore.LastError = ""
+	profile.Restore.UserStopped = false
+	return driver.WriteVMRecord(dir, stambhaProfileName, profile)
 }
 
 func beginRestore(dir string, profile *stambhaProfile) error {
-	info, err := os.Stat(filepath.Join(dir, "serial.log"))
+	f, err := os.Open(filepath.Join(dir, "serial.log"))
 	if err == nil {
-		profile.Restore.LogOffset = info.Size()
-	} else if !errors.Is(err, os.ErrNotExist) {
+		end, seekErr := f.Seek(0, io.SeekEnd)
+		_ = f.Close()
+		if seekErr != nil {
+			return seekErr
+		}
+		profile.Restore.LogOffset = end
+	} else if errors.Is(err, os.ErrNotExist) {
+		profile.Restore.LogOffset = 0
+	} else {
 		return err
 	}
 	profile.Restore.Started = true
+	profile.Restore.StartedAt = time.Now().UTC().Format(time.RFC3339)
+	profile.Restore.LastError = ""
+	profile.Restore.UserStopped = false
 	return driver.WriteVMRecord(dir, stambhaProfileName, profile)
 }

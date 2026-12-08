@@ -160,3 +160,19 @@ func spawnWindowWithDataRoot(args []string, dataRoot string) error {
 	}
 	return cmd.Process.Release()
 }
+
+func spawnDetachedCLI(args []string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | syscall.CREATE_NEW_PROCESS_GROUP}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if cmd.Process == nil {
+		return errors.New("reims-go background watcher did not start")
+	}
+	return cmd.Process.Release()
+}

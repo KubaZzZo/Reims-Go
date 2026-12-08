@@ -159,7 +159,7 @@ type macOSCreateOptions struct {
 	Capture, Logs                                                                 bool
 }
 
-func createMacOSVM(ctx context.Context, cfg *config.Config, loc i18n.Locale, in macOSCreateOptions, startAfterCreate, viaWindow bool) error {
+func createMacOSVM(ctx context.Context, cfg *config.Config, loc i18n.Locale, in macOSCreateOptions, startAfterCreate, waitAfterStart, viaWindow bool) error {
 	if err := requireCLIMacOSEnabled(cfg, loc); err != nil {
 		return err
 	}
@@ -224,7 +224,7 @@ func createMacOSVM(ctx context.Context, cfg *config.Config, loc i18n.Locale, in 
 		}
 	}
 	if startAfterCreate {
-		if err := startVM(ctx, cfg, driver.BuiltinReimsMacOSDriverID, in.Name, viaWindow); err != nil {
+		if err := startVMWithWait(ctx, cfg, driver.BuiltinReimsMacOSDriverID, in.Name, viaWindow, waitAfterStart); err != nil {
 			return err
 		}
 	}

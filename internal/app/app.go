@@ -113,7 +113,12 @@ type App struct {
 	stoppingVMs          map[string]int
 	pendingChanges       map[string][]PendingChange
 	rebootWatchers       map[string]rebootWatcherEntry
-	nextWatcherID        uint64
+	installSupervisors   map[string]rebootWatcherEntry
+	// installSupervisedElsewhere remembers, by VM key, when another process
+	// was found to hold a VM's installation supervisor; the poller leaves
+	// such a VM alone for a while instead of retrying and logging every tick.
+	installSupervisedElsewhere map[string]time.Time
+	nextWatcherID              uint64
 
 	stopPoll              context.CancelFunc
 	guestTools            *guesttools.Server
@@ -226,19 +231,21 @@ func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 		cfg = config.Default()
 	}
 	a := &App{
-		cfg:                cfg,
-		needsSetup:         needsSetup,
-		launch:             launch,
-		launchPrevDataRoot: launchPrevDataRoot,
-		trayIcon:           trayIcon,
-		transitions:        make(map[string]string),
-		pendingChanges:     make(map[string][]PendingChange),
-		rebootWatchers:     make(map[string]rebootWatcherEntry),
-		pollWake:           make(chan struct{}, 1),
-		diskPaths:          make(map[string]cachedDiskPath),
-		procSamples:        make(map[string]host.ProcessSample),
-		uiHealth:           uiHealthState{windowHidden: launch.Background},
-		displayHost:        vmDisplayHost{displays: host.ConnectedDisplays, move: host.MoveProcessWindowToDisplay},
+		cfg:                        cfg,
+		needsSetup:                 needsSetup,
+		launch:                     launch,
+		launchPrevDataRoot:         launchPrevDataRoot,
+		trayIcon:                   trayIcon,
+		transitions:                make(map[string]string),
+		pendingChanges:             make(map[string][]PendingChange),
+		rebootWatchers:             make(map[string]rebootWatcherEntry),
+		installSupervisors:         make(map[string]rebootWatcherEntry),
+		installSupervisedElsewhere: make(map[string]time.Time),
+		pollWake:                   make(chan struct{}, 1),
+		diskPaths:                  make(map[string]cachedDiskPath),
+		procSamples:                make(map[string]host.ProcessSample),
+		uiHealth:                   uiHealthState{windowHidden: launch.Background},
+		displayHost:                vmDisplayHost{displays: host.ConnectedDisplays, move: host.MoveProcessWindowToDisplay},
 	}
 	a.hostAPI.app = a
 	a.hostAPI.pluginFiles = make(map[string]pluginFileGrant)
@@ -345,6 +352,15 @@ func (a *App) shutdown(ctx context.Context) {
 	a.fullscreenHotkey.Close()
 	a.aspectLock.Close()
 	a.shutdownPlugins()
+	a.mu.Lock()
+	supKeys := make([]string, 0, len(a.installSupervisors))
+	for key := range a.installSupervisors {
+		supKeys = append(supKeys, key)
+	}
+	a.mu.Unlock()
+	for _, key := range supKeys {
+		a.cancelInstallSupervisor(key)
+	}
 	a.mu.Lock()
 	for name, entry := range a.rebootWatchers {
 		entry.cancel()

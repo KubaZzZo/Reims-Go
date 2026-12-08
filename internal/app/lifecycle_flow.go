@@ -207,6 +207,9 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 		}
 		a.startVMMonitor(ref.Name, detail, startAt)
 	}
+	if _, ok := a.driverFor(detail).(driver.InstallSupervisor); ok {
+		a.ensureInstallSupervisor(detail)
+	}
 	a.wakePoll()
 	if a.hasActiveAgentSession(key) {
 		go a.refreshActiveAgentSessionAfterStart(key)
@@ -233,6 +236,7 @@ func (a *App) stopVM(ctx context.Context, driverID, name string, force bool) err
 	return a.withComputerUseVM(ctx, vm.Directory, func(operationCtx context.Context) error {
 		ref := vm.Ref()
 		key := ref.Key()
+		a.cancelInstallSupervisor(key)
 		a.mu.Lock()
 		if a.stoppingVMs == nil {
 			a.stoppingVMs = make(map[string]int)
@@ -354,6 +358,7 @@ func (a *App) DeleteVM(driverID, name string, keepFiles bool) error {
 	removedVM := false
 	err = a.withComputerUseVM(context.Background(), vm.Directory, func(ctx context.Context) error {
 		key := ref.Key()
+		a.cancelInstallSupervisor(key)
 		if vm.State != "running" && ref.DriverID == driver.BuiltinReimsMacOSDriverID {
 			a.cancelRebootWatcher(ref.Name)
 			stopVMMonitor(ref.Name)

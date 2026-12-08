@@ -107,17 +107,20 @@ interface Props {
   onResumeAgentSession?: () => void
 }
 
-function ShutdownButton({ locale, busyAction, onAction }: Pick<Props, 'locale' | 'busyAction' | 'onAction'>) {
+function ShutdownButton({ locale, busyAction, stopTip, onAction }: Pick<Props, 'locale' | 'busyAction' | 'onAction'> & { stopTip?: string }) {
   const [mode, setMode] = useState<'stop' | 'forceStop'>('stop')
   const forced = mode === 'forceStop'
   const variant = forced ? 'danger' : 'secondary'
   const label = t(locale, 'shutdownMode')
   const Icon = forced ? Power : Square
+  const mainButton = (
+    <Button variant={variant} icon={<Icon size={13} aria-hidden="true" />} busy={busyAction === mode}
+      disabled={!!busyAction} onClick={() => onAction(mode)}>{t(locale, mode)}</Button>
+  )
 
   return (
     <div className="shutdown-button" role="group" aria-label={label}>
-      <Button variant={variant} icon={<Icon size={13} aria-hidden="true" />} busy={busyAction === mode}
-        disabled={!!busyAction} onClick={() => onAction(mode)}>{t(locale, mode)}</Button>
+      {stopTip ? <Tip label={stopTip}>{mainButton}</Tip> : mainButton}
       <Menu.Root dir={localeDir(locale)}>
         <Menu.Trigger asChild>
           <Button variant={variant} disabled={!!busyAction} aria-label={label} title={label}>
@@ -174,6 +177,9 @@ export const VMPage: React.FC<Props> = ({
   const waitingForGuest = running && vmInfo?.ready === false
   const access = running ? primaryVMAccess(features, vmInfo?.endpoints) : undefined
   const promotedEndpoint = access?.kind === 'endpoint' ? access.endpoint : undefined
+  const headlessRestore = vmInfo?.driver_data?.headless_restore === true
+  const installStage = vmInfo?.driver_data?.install_stage
+  const installStopActive = installStage === 'restoring' || installStage === 'first_boot' || installStage === 'setup_assistant'
   const endpoints = useEndpointActions({ locale, driverID, name, onCopy, onError })
   const { endpointBusy, runEndpointAction, endpointActionLabel, endpointKindLabel } = endpoints
   // Polled here rather than in App so each tick re-renders only this page.
@@ -268,10 +274,21 @@ export const VMPage: React.FC<Props> = ({
       )
     } else if (access?.kind === 'window') {
       primary = (
-        <Tip label={showLabel} shortcut={PRIMARY_SHORTCUT}>
-          <Button variant="primary" icon={<AppWindow size={14} aria-hidden="true" />} busy={busyAction === 'focus'} disabled={busy} onClick={() => onAction('focus')}>
-            {showLabel}
-          </Button>
+        <Tip
+          label={headlessRestore ? tr('armInstallNoWindowTip') : showLabel}
+          shortcut={headlessRestore ? undefined : PRIMARY_SHORTCUT}
+        >
+          <span>
+            <Button
+              variant={headlessRestore ? 'secondary' : 'primary'}
+              icon={<AppWindow size={14} aria-hidden="true" />}
+              busy={busyAction === 'focus'}
+              disabled={busy || headlessRestore}
+              onClick={() => onAction('focus')}
+            >
+              {showLabel}
+            </Button>
+          </span>
         </Tip>
       )
     }
@@ -282,7 +299,13 @@ export const VMPage: React.FC<Props> = ({
             {tr('suspend')}
           </Button>
         )}
-        <ShutdownButton key={name} locale={locale} busyAction={busyAction} onAction={onAction} />
+        <ShutdownButton
+          key={name}
+          locale={locale}
+          busyAction={busyAction}
+          stopTip={installStopActive ? tr('armInstallStopTip') : undefined}
+          onAction={onAction}
+        />
       </>
     )
   } else if (state === 'broken') {
@@ -299,7 +322,7 @@ export const VMPage: React.FC<Props> = ({
     }}>
       {running && (
         <>
-          {features.fullscreen && detail?.graphics !== 'vmware-svga' && (
+          {features.fullscreen && !headlessRestore && detail?.graphics !== 'vmware-svga' && (
             <Menu.Item className="menu-item rg-p-menu-item" disabled={busy} onSelect={() => onAction('fullscreen')}>
               {stats?.window_fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
               <span className="menu-label">{tr(stats?.window_fullscreen ? 'exitFullscreen' : 'enterFullscreen')}</span>
@@ -453,8 +476,8 @@ export const VMPage: React.FC<Props> = ({
           showLabel={tr('showWindow')}
           shotLabel={tr('copyScreenshot')}
           onStart={!busy && (state === 'stopped' || (suspended && canSuspend)) ? () => onAction(suspended ? 'resume' : 'start') : undefined}
-          onShow={running && !busy && features.window ? () => onAction('focus') : undefined}
-          onScreenshot={running && !busy && features.screenshot ? () => onAction('screenshot') : undefined}
+          onShow={running && !busy && features.window && !headlessRestore ? () => onAction('focus') : undefined}
+          onScreenshot={running && !busy && features.screenshot && !headlessRestore ? () => onAction('screenshot') : undefined}
         />
         </div>
         {editingName ? (
@@ -572,8 +595,8 @@ export const VMPage: React.FC<Props> = ({
       )}
 
       <VMNotices
-        locale={locale} state={state} canSuspend={canSuspend} resumeHintId={resumeHintId} detail={detail} stats={stats}
-        host={host} pending={pending} busyAction={busyAction} onAction={onAction}
+        locale={locale} state={state} canSuspend={canSuspend} resumeHintId={resumeHintId} detail={detail} vmInfo={vmInfo} stats={stats}
+        host={host} pending={pending} busyAction={busyAction} onAction={onAction} onViewLogs={onViewLogs}
       />
 
       {showAutoInstaller && matchedAutoInstaller && (

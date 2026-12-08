@@ -3,16 +3,22 @@
 package host
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"math/bits"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 var (
@@ -80,6 +86,12 @@ var (
 	whpxCapsMu     sync.Mutex
 	whpxCapsCached bool
 	whpxCapsVal    WHPXCapabilities
+
+	physicalDiskOnce     sync.Once
+	physicalDiskMediaMap map[uint32]string
+
+	driveMediaMu    sync.Mutex
+	driveMediaByVol = make(map[string]string)
 )
 
 func getStaticHostSnapshot() staticHostSnapshot {
@@ -647,9 +659,10 @@ func probeFreeDiskGB(path string) (float64, bool) {
 	return float64(freeBytesAvail) / (1024 * 1024 * 1024), true
 }
 
-// probeDriveType detects whether path resides on a local fixed drive, USB
-// external enclosure (via IOCTL_STORAGE_QUERY_PROPERTY BusTypeUsb=7),
-// removable drive, or network share. Requires no admin privileges.
+// probeDriveType detects whether path resides on a local SSD or HDD (via
+// IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS and MSFT_PhysicalDisk), USB external
+// enclosure (via IOCTL_STORAGE_QUERY_PROPERTY BusTypeUsb=7), removable drive,
+// or network share, reporting "unknown" rather than guessing.
 func probeDriveType(path string) string {
 	vol := filepath.VolumeName(path)
 	if vol == "" {
@@ -670,10 +683,103 @@ func probeDriveType(path string) string {
 		if isUSBBusVolume(vol) {
 			return "usb"
 		}
-		return "fixed"
+		return probeFixedDriveMediaType(vol)
 	default:
 		return "unknown"
 	}
+}
+
+func probeFixedDriveMediaType(vol string) string {
+	if len(vol) < 2 || vol[1] != ':' {
+		return "unknown"
+	}
+	key := strings.ToUpper(vol[:2])
+	driveMediaMu.Lock()
+	if cached, ok := driveMediaByVol[key]; ok {
+		driveMediaMu.Unlock()
+		return cached
+	}
+	driveMediaMu.Unlock()
+
+	extents := volumeDiskNumbers(key)
+	media := "unknown"
+	if len(extents) > 0 {
+		media = classifyVolumeDiskMediaType(extents, getCachedPhysicalDiskMediaTypes())
+	}
+
+	driveMediaMu.Lock()
+	driveMediaByVol[key] = media
+	driveMediaMu.Unlock()
+	return media
+}
+
+func volumeDiskNumbers(vol string) []uint32 {
+	if len(vol) < 2 || vol[1] != ':' {
+		return nil
+	}
+	devPath, err := syscall.UTF16PtrFromString(`\\.\` + vol[:2])
+	if err != nil {
+		return nil
+	}
+	h, err := syscall.CreateFile(devPath, 0, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE, nil, syscall.OPEN_EXISTING, 0, 0)
+	if err != nil || h == syscall.InvalidHandle {
+		return nil
+	}
+	defer syscall.CloseHandle(h)
+
+	const ioctlVolumeGetVolumeDiskExtents = 0x00560000
+	var out [1024]byte
+	var returned uint32
+	r, _, _ := procDeviceIoControl.Call(
+		uintptr(h),
+		ioctlVolumeGetVolumeDiskExtents,
+		0,
+		0,
+		uintptr(unsafe.Pointer(&out[0])),
+		uintptr(len(out)),
+		uintptr(unsafe.Pointer(&returned)),
+		0,
+	)
+	if r == 0 || returned < 32 {
+		return nil
+	}
+	return parseVolumeDiskExtents(out[:returned])
+}
+
+func getCachedPhysicalDiskMediaTypes() map[uint32]string {
+	physicalDiskOnce.Do(func() {
+		physicalDiskMediaMap = queryPhysicalDiskMediaTypes()
+	})
+	return physicalDiskMediaMap
+}
+
+func queryPhysicalDiskMediaTypes() map[uint32]string {
+	psExe := "powershell.exe"
+	if sysDir, err := windows.GetSystemDirectory(); err == nil && sysDir != "" {
+		cand := filepath.Join(sysDir, "WindowsPowerShell", "v1.0", "powershell.exe")
+		if info, statErr := os.Stat(cand); statErr == nil && info.Mode().IsRegular() {
+			psExe = cand
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(
+		ctx,
+		psExe,
+		"-NoProfile",
+		"-NonInteractive",
+		"-Command",
+		"@(Get-PhysicalDisk | Select-Object DeviceId,MediaType) | ConvertTo-Json -Compress",
+	)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: windows.CREATE_NO_WINDOW,
+	}
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	return parsePhysicalDiskMediaTypes(raw)
 }
 
 func isUSBBusVolume(vol string) bool {

@@ -58,6 +58,8 @@ import { AppleSLAConfirmDialog } from './AppleSLAConfirmDialog'
 import { AutoInstallOCRStatusRow, AutoInstallPreflightFields } from './AutoInstallPanel'
 
 const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
+const IPSW_HIDDEN_MANUAL_FIELDS = new Set(['boot_volume', 'usb_image', 'media_bus', 'raw_disk', 'stela_args'])
+const MANUAL_HIDDEN_IPSW_FIELDS = new Set(['restore_ipsw', 'development_restore'])
 
 /** Reopen the wizard where the user left it (e.g. after a failed create). */
 export type WizardDraft =
@@ -117,6 +119,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
   })
   const [driverOpts, setDriverOpts] = useState<Record<string, unknown>>({})
   const [restorePath, setRestorePath] = useState('')
+  const [armCreateMode, setArmCreateMode] = useState<'ipsw' | 'manual'>('ipsw')
   const [driverCreating, setDriverCreating] = useState(false)
   const [canceling, setCanceling] = useState(false)
   const [dependencyBusy, setDependencyBusy] = useState(false)
@@ -130,6 +133,19 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
   const legacyDriver = !!activeDriver && isMacOSDriver(activeDriver.id)
   const restoreField = activeDriver && restoreImageField(activeDriver, host)
   const updateRestorePath = useCallback((path: string) => setRestorePath(path), [])
+  const supportsRestoreIPSW = Boolean(activeDriver?.create_schema?.properties?.restore_ipsw)
+  const dataDriveType = host.data_root_drive_type
+  const nonSSDDataDrive = dataDriveType === 'hdd' || dataDriveType === 'usb' || dataDriveType === 'removable' || dataDriveType === 'network'
+  const effectiveDriverSchema = useMemo(() => {
+    const raw = activeDriver?.create_schema
+    if (!raw || !supportsRestoreIPSW) return raw
+    const hidden = armCreateMode === 'ipsw' ? IPSW_HIDDEN_MANUAL_FIELDS : MANUAL_HIDDEN_IPSW_FIELDS
+    const properties = Object.fromEntries(
+      Object.entries(raw.properties ?? {}).filter(([k]) => !hidden.has(k)),
+    )
+    const order = raw['x-order']?.filter((k) => !hidden.has(k))
+    return { ...raw, properties, ...(order ? { 'x-order': order } : {}) }
+  }, [activeDriver?.create_schema, armCreateMode, supportsRestoreIPSW])
 
   const defaultGraphics = host.recommended_gpu ? 'reims-vgpu' : 'vmware-svga'
   const [opts, setOpts] = useState<CreateOpts>(draft?.opts ?? {
@@ -408,7 +424,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
                         value: d.id,
                         label: locText(d.name, locale, d.id),
                       }))}
-                      onChange={(id) => { setDriverID(id); setDriverOpts({}); setRestorePath(''); setErr('') }}
+                      onChange={(id) => { setDriverID(id); setDriverOpts({}); setRestorePath(''); setArmCreateMode('ipsw'); setErr('') }}
                     />
                   }
                 />
@@ -433,9 +449,30 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
                     disabled={driverCreating}
                     control={<input aria-label={tr('vmName')} className="input rg-p-input" value={opts.name} onChange={(e) => set({ name: e.target.value })} />}
                   />
+                  {supportsRestoreIPSW && (
+                    <SetRow
+                      title={tr('armInstallMode')}
+                      desc={armCreateMode === 'ipsw' ? tr('armInstallModeIPSWDesc') : tr('armInstallModeManualDesc')}
+                      block={
+                        <Segmented
+                          wide
+                          label={tr('armInstallMode')}
+                          value={armCreateMode}
+                          onChange={(mode) => { setArmCreateMode(mode); setErr('') }}
+                          options={[
+                            { value: 'ipsw' as const, label: tr('armInstallModeIPSW') },
+                            { value: 'manual' as const, label: tr('armInstallModeManual') },
+                          ]}
+                        />
+                      }
+                    />
+                  )}
                 </SetGroup>
-                {driverID === STAMBHA_DRIVER_ID && (
-                  <SetGroup title={tr('armRestoreGroup')}>
+                {driverID === STAMBHA_DRIVER_ID && (!supportsRestoreIPSW || armCreateMode === 'ipsw') && (
+                  <SetGroup
+                    title={tr('armRestoreGroup')}
+                    note={nonSSDDataDrive ? <span className="warn-text">{tr('armRestoreSlowDiskWarn')}</span> : undefined}
+                  >
                     <SetRow title={tr('armRestoreVersion')} desc={tr('armRestoreMediaHint')} control={
                       <Button busy={armImageTask?.status === 'running'} onClick={() => {
                         setErr('')
@@ -444,21 +481,24 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
                     } />
                     {armImageTask?.status === 'done' && armImageTask.result && (
                       <SetRow title={tr('armRestoreDownloaded')} desc={<span className="mono path-text">{armImageTask.result}</span>}
-                        control={activeDriver.create_schema?.properties?.restore_ipsw && (
-                          <Button onClick={() => setDriverOpts((previous) => ({
-                            ...previous, restore_ipsw: armImageTask.result, boot_volume: '', raw_disk: '', usb_image: '', stela_args: '',
-                          }))}>{tr('activate')}</Button>
+                        control={supportsRestoreIPSW && (
+                          <Button onClick={() => {
+                            setArmCreateMode('ipsw')
+                            setDriverOpts((previous) => ({
+                              ...previous, restore_ipsw: armImageTask.result, boot_volume: '', raw_disk: '', usb_image: '', stela_args: '',
+                            }))
+                          }}>{tr('activate')}</Button>
                         )}
                       />
                     )}
                   </SetGroup>
                 )}
-                {activeDriver.create_schema && (
+                {effectiveDriverSchema && (
                   <Suspense fallback={null}>
                     <SchemaForm
                       key={activeDriver.id}
                       locale={locale}
-                      schema={activeDriver.create_schema}
+                      schema={effectiveDriverSchema}
                       values={driverOpts}
                       disabled={driverCreating}
                       hideFields={restoreField ? [restoreField] : undefined}
@@ -468,7 +508,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
                         boot_volume: true,
                         raw_disk: '*.qcow2;*.raw;*.img',
                         usb_image: '*.raw;*.img;*.bin',
-                      } : undefined}
+                      } : supportsRestoreIPSW ? { restore_ipsw: '*.ipsw' } : undefined}
                       filePicker={activeDriver.builtin ? {
                         supports: (prop) => hasRestoreImagePicker(activeDriver, prop),
                         pick: (label) => api.PickFile(label, '*.ipsw'),
@@ -928,7 +968,14 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
               setDriverCreating(true)
               setErr('')
               try {
-                const options = restoreField ? { ...driverOpts, [restoreField]: restorePath.trim() } : driverOpts
+                const submittedOpts: Record<string, unknown> = { ...driverOpts }
+                if (supportsRestoreIPSW) {
+                  const hidden = armCreateMode === 'ipsw' ? IPSW_HIDDEN_MANUAL_FIELDS : MANUAL_HIDDEN_IPSW_FIELDS
+                  for (const key of hidden) {
+                    delete submittedOpts[key]
+                  }
+                }
+                const options = restoreField ? { ...submittedOpts, [restoreField]: restorePath.trim() } : submittedOpts
                 await api.CreateVMWithDriver({ driver_id: driverID, name, dir: driverID === STAMBHA_DRIVER_ID ? '' : opts.dir, options })
                 onDriverCreated(driverID, name)
                 onClose()
