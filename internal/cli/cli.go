@@ -138,6 +138,10 @@ func printUsage(loc i18n.Locale) {
 		"cli.usage.cmd_rt_use",
 		"cli.usage.cmd_rt_remove",
 		"cli.usage.cmd_vm_list",
+		"cli.usage.cmd_vm_show",
+		"cli.usage.cmd_vm_restart",
+		"cli.usage.cmd_vm_delete",
+		"cli.usage.cmd_vm_option",
 		"cli.usage.cmd_vm_create",
 		"cli.usage.cmd_vm_set",
 		"cli.usage.cmd_vm_resize",
@@ -482,6 +486,26 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		return vmCreate(ctx, cfg, loc, args[1:], viaWindow)
 	case "set":
 		return vmSet(ctx, cfg, args[1:])
+	case "show", "restart":
+		driverID, name, err := parseVMTarget(args)
+		if err != nil {
+			return err
+		}
+		svc, closeService, err := openCLILifecycle(cfg)
+		if err != nil {
+			return err
+		}
+		defer closeService()
+		_, vm, err := svc.Resolve(ctx, driverID, name)
+		if err != nil {
+			return err
+		}
+		if args[0] == "show" {
+			return printJSON(vm)
+		}
+		return restartVM(ctx, svc, vm, func() error {
+			return startInWindow(ctx, cfg, vm.DriverID, vm.Name)
+		}, viaWindow && windowHandoffWorks)
 	case "start":
 		driverID, name, err := parseVMTarget(args)
 		if err != nil {
@@ -598,6 +622,8 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 	guestLang := fs.String("guest-lang", defaultMacOSGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 	start := fs.Bool("start", false, "Start VM immediately after creation")
 	stambhaFlags := registerStambhaVMFlags(fs, disk)
+	var options driverOptions
+	fs.Var(&options, "option", "Driver-specific setting key=JSON (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -605,6 +631,9 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 		return fmt.Errorf("usage: reims-go vm create [flags] <name>")
 	}
 	name := fs.Arg(0)
+	if len(options) > 0 && (*driverID == "" || *driverID == driver.BuiltinReimsMacOSDriverID) {
+		return errors.New("--option requires an explicit external driver")
+	}
 	stambhaOpts := collectStambhaVMFlags(fs, stambhaFlags)
 	if len(stambhaOpts) > 0 && *driverID != driver.BuiltinStambhaDriverID {
 		return fmt.Errorf("Stambha VM flags require --driver %s", driver.BuiltinStambhaDriverID)
@@ -650,6 +679,9 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 				req.Options[key] = value
 			}
 		}
+		for key, value := range options {
+			req.Options[key] = value
+		}
 		if issues := drv.ValidateCreate(ctx, req); len(issues) > 0 {
 			return fmt.Errorf("%s", issues[0].Message)
 		}
@@ -678,11 +710,16 @@ func vmSet(ctx context.Context, cfg *config.Config, args []string) error {
 	guestLang := fs.String("guest-lang", "", "macOS boot/recovery language prev-lang:kbd")
 	nestedVirt := fs.Bool("nested-virt", false, "Enable nested virtualization on the next cold start (macOS only)")
 	stambhaFlags := registerStambhaVMFlags(fs, nil)
+	var options driverOptions
+	fs.Var(&options, "option", "Driver-specific setting key=JSON (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
 		return fmt.Errorf("usage: reims-go vm set [--driver <id>] [flags] <name>")
+	}
+	if len(options) > 0 && (*driverID == "" || *driverID == driver.BuiltinReimsMacOSDriverID) {
+		return errors.New("--option requires an explicit external driver")
 	}
 	changes := collectStambhaVMFlags(fs, stambhaFlags)
 	if len(changes) > 0 && *driverID != driver.BuiltinStambhaDriverID {
@@ -714,6 +751,9 @@ func vmSet(ctx context.Context, cfg *config.Config, args []string) error {
 			changes["nested_virt"] = *nestedVirt
 		}
 	})
+	for key, value := range options {
+		changes[key] = value
+	}
 	return setVM(ctx, cfg, *driverID, fs.Arg(0), changes)
 }
 

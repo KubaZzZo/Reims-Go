@@ -188,7 +188,7 @@ func TestAppSecondDriverUserEntry(t *testing.T) {
 	if err := a.startHandedVM(driverID, "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.lifecycleSvc.Set(context.Background(), driver.NewVMRef(driverID, "ubuntu"), map[string]any{"memory": "8G"}, io.Discard, io.Discard); err != nil {
+	if err := a.ApplyDriverVMSettings(driverID, "ubuntu", map[string]any{"memory": "8G"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.RestartVM(driverID, "ubuntu"); err != nil {

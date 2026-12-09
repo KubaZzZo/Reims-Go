@@ -21,6 +21,8 @@ export function ApplyVMSMBIOS(arg1:string,arg2:opencore.SMBIOSIdentity):Promise<
 
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
 
+export function ApplyDriverVMSettings(arg1:string,arg2:string,arg3:Record<string, any>):Promise<void>;
+
 export function AttachGuestTools(arg1:string):Promise<void>;
 
 export function AttachInstaller(arg1:string,arg2:string):Promise<string>;

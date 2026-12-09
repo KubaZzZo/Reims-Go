@@ -42,6 +42,7 @@ import { BrandMark, ThemeDecorations, ThemeVisualsProvider } from './ui/themeVis
 import { api, DROP_NETWORK_VOLUMES_DENIED, events, WindowMinimise, WindowToggleMaximise, type ConfirmPrompt, type ConfirmResolvedEvent, type ElevationPrompt } from './wails'
 
 // Opened on demand, so each is its own chunk and stays out of the startup
+const DriverVMSettings = React.lazy(() => import('./components/DriverVMSettings').then((m) => ({ default: m.DriverVMSettings })))
 // bundle: first-run setup, and the Engine / Installers / Settings pages.
 const Setup = lazy(() => import('./components/Setup').then((m) => ({ default: m.Setup })))
 const HostView = lazy(() => import('./components/HostView').then((m) => ({ default: m.HostView })))
@@ -120,6 +121,7 @@ export const App: React.FC = () => {
   const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
   const [pendingCreates, setPendingCreates] = useState<string[]>([])
   const [showSettings, setShowSettings] = useState(false)
+  const [driverSettingsVM, setDriverSettingsVM] = useState<VMInfo>()
   const [affinityTarget, setAffinityTarget] = useState<{ name: string; driverID: string } | null>(null)
   const [affinityVersion, setAffinityVersion] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
@@ -891,8 +893,10 @@ export const App: React.FC = () => {
     const st = state?.transitions[vm ? vmRefKey(vm) : name] ?? vm?.state ?? 'stopped'
     if (action === 'settings') {
       if (st === 'suspended' || st === 'suspending' || st === 'resuming') return
-      // The settings dialog edits a macOS VM's detail; other drivers' VMs have none.
-      if (vm && !isMacOSDriver(vm.driver_id)) return
+      if (vm && !isMacOSDriver(vm.driver_id)) {
+        api.GetVMInfo(vm.driver_id ?? '', vm.name).then(setDriverSettingsVM).catch((e) => fail(tr('failGeneric'), e))
+        return
+      }
       setSelected(name)
       api.GetVMDetail(vm?.name ?? name).then((d) => { setDetail(d); setShowSettings(true) }).catch((e) => fail(tr('failGeneric'), e))
       return
@@ -1169,7 +1173,7 @@ export const App: React.FC = () => {
 
   // Global shortcuts (see docs/design-guidelines.md). Dialogs own the keyboard while open.
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
-  const appDialogOpen = showSetup || showReadOnly || showWizard || showSettings || affinityTarget || deleteTarget ||
+  const appDialogOpen = showSetup || showReadOnly || showWizard || showSettings || driverSettingsVM || affinityTarget || deleteTarget ||
     discardSuspendTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || diagResult || update.confirming || closeDownloadsOpen || elevationQueue.length > 0 || confirmQueue.length > 0
   shortcutRef.current = (e: KeyboardEvent) => {
     if (!e.ctrlKey || e.altKey || e.metaKey) return
@@ -1483,7 +1487,11 @@ export const App: React.FC = () => {
                       await api.InvokePluginCommand(pluginID, command, { vm: name })
                     }, title)
                   }}
-                  onSettings={() => setShowSettings(true)}
+                  onSettings={() => {
+                    if (selectedVM && !isMacOSDriver(selectedVM.driver_id)) {
+                      api.GetVMInfo(selectedVM.driver_id ?? '', selectedVM.name).then(setDriverSettingsVM).catch((e) => fail(tr('failGeneric'), e))
+                    } else setShowSettings(true)
+                  }}
                   onOpenAffinity={() => setAffinityTarget({ name: selectedVM.name, driverID: selectedVM.driver_id ?? '' })}
                   onDelete={() => setDeleteTarget(vmRefKey(selectedVM))}
                   onViewLogs={() => { openLogs('serial'); loadSerial() }}
@@ -1700,6 +1708,8 @@ export const App: React.FC = () => {
           onRefresh={refresh}
           onToast={toasts.push}
         />
+
+        {driverSettingsVM && <Suspense fallback={null}><DriverVMSettings locale={locale} vm={driverSettingsVM} onClose={() => setDriverSettingsVM(undefined)} onError={fail} /></Suspense>}
 
         {onlineRecoveryTarget && (
           <OnlineRecoveryDialog

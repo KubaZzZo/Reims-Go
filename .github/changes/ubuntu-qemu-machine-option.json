@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["luluandpipi"],
+  "zh": "启动 Ubuntu 虚拟机时将 Q35 机型与 OVMF 固件节点放入同一个 QEMU machine 参数。",
+  "en": "Pass the Q35 machine type and OVMF firmware nodes together in one QEMU machine option when starting Ubuntu VMs."
+}

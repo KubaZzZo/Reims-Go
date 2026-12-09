@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["luluandpipi"],
+  "zh": "修复虚拟机设置回显、桥接虚拟机重启前校验，以及 Ubuntu 驱动启动期间的库存查询阻塞。",
+  "en": "Fix VM settings display, preflight bridged VM restarts, and inventory blocking during Ubuntu driver startup."
+}

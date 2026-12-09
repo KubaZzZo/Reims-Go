@@ -1,0 +1,7 @@
+{
+  "group": "new",
+  "order": 0,
+  "authors": ["luluandpipi"],
+  "zh": "新增 Ubuntu x86-64 开发驱动，可通过图形界面和命令行创建并管理使用 QEMU、OVMF、VirtIO 与 NAT 网络的虚拟机。",
+  "en": "Add an Ubuntu x86-64 development driver for creating and managing QEMU virtual machines with OVMF, VirtIO devices, and NAT networking from the GUI and CLI."
+}
