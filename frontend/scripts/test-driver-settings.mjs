@@ -20,11 +20,47 @@ test('legacy flat settings remain readable and absent settings use schema defaul
 
 test('settings modal state tracks only changed fields for save', () => {
   const original = { cpus: 4, memory_mib: 8192, gpu: false }
-  const edited = { ...original, cpus: 6 }
-  const state = applyDriverSettingChange(original, {}, edited, { cpus: 6 })
-  assert.deepEqual(state.values, edited)
-  assert.deepEqual(state.changes, { cpus: 6 })
-  assert.deepEqual(applyDriverSettingChange(original, state.changes, original, { cpus: 4 }).changes, {})
+  const changes = applyDriverSettingChange(original, {}, { cpus: 6 })
+  assert.deepEqual(changes, { cpus: 6 })
+  assert.deepEqual(applyDriverSettingChange(original, changes, { cpus: 4 }), {})
+  assert.deepEqual(applyDriverSettingChange(original, changes, { gpu: true }), { cpus: 6, gpu: true })
+})
+
+test('schema form renders nested and legacy settings without replacing falsy values with defaults', async () => {
+  globalThis.window = {}
+  try {
+    const { render } = await loadTestModule(`
+      import { createElement } from 'react'
+      import { renderToStaticMarkup } from 'react-dom/server.edge'
+      import { TooltipProvider } from './ui/controls'
+      import { SchemaForm } from './components/SchemaForm'
+      import { driverSettingValues } from './lib/driverSettings'
+      export function render(driver, vm) {
+        return renderToStaticMarkup(createElement(TooltipProvider, null,
+          createElement(SchemaForm, { locale: 'en-US', schema: driver.settings_schema,
+            values: driverSettingValues(driver, vm), onChange: () => {} })))
+      }
+    `)
+    const driver = { settings_schema: { properties: {
+      cpus: { type: 'integer', title: { 'en-US': 'CPUs' } },
+      memory_mib: { type: 'integer', title: { 'en-US': 'Memory' } },
+      iso: { type: 'string', title: { 'en-US': 'ISO' }, default: 'installer.iso' },
+      gpu: { type: 'boolean', title: { 'en-US': 'GPU' }, default: true },
+      ssh_port: { type: 'integer', title: { 'en-US': 'SSH port' }, default: 22 },
+    } } }
+    const settings = { cpus: 4, memory_mib: 8192, iso: '', gpu: false, ssh_port: 0 }
+    for (const data of [settings, { settings }]) {
+      const markup = render(driver, { driver_data: data })
+      assert.match(markup, /aria-label="CPUs"[^>]*value="4"/)
+      assert.match(markup, /aria-label="Memory"[^>]*value="8192"/)
+      assert.match(markup, /aria-label="ISO"[^>]*value=""/)
+      assert.match(markup, /aria-label="SSH port"[^>]*value="0"/)
+      assert.match(markup, /type="checkbox" role="switch" aria-label="GPU"\/>/)
+      assert.doesNotMatch(markup, /installer.iso/)
+    }
+  } finally {
+    delete globalThis.window
+  }
 })
 
 test('Ubuntu capabilities expose console without macOS storage or recovery actions', () => {

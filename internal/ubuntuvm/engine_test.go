@@ -23,15 +23,24 @@ func TestHelperUbuntuSidecar(t *testing.T) {
 	if os.Getenv("REIMS_TEST_UBUNTU_SIDECAR") != "1" {
 		return
 	}
-	_ = Serve(context.Background(), pluginsdk.New(), os.Getenv("REIMS_TEST_UBUNTU_EXE"))
+	srv := pluginsdk.New()
+	e := newEngine("", srv, os.Getenv("REIMS_TEST_UBUNTU_EXE"))
+	if os.Getenv("REIMS_TEST_UBUNTU_RUNTIME") == "1" {
+		e.query = helperRuntimeQuery
+	}
+	if err := serveEngine(context.Background(), srv, e); err != nil {
+		os.Exit(1)
+	}
 	os.Exit(0)
 }
 
 type testHost struct {
-	t      *testing.T
-	locks  map[string]*os.File
-	spawns int
-	fail   bool
+	t         *testing.T
+	locks     map[string]*os.File
+	pids      map[int]string
+	spawns    int
+	fail      bool
+	failSpawn bool
 }
 
 func TestStartWithRealBrokerInventoryReentry(t *testing.T) {
@@ -97,6 +106,9 @@ func (h *testHost) SpawnVMProcessWithRef(_ context.Context, ref pluginsdk.VMRef,
 	if ref.DriverID != DriverID {
 		return 0, errors.New("foreign ref")
 	}
+	if h.failSpawn {
+		return 0, errors.New("spawn rejected")
+	}
 	dir := args[1]
 	f, err := os.OpenFile(filepath.Join(dir, "run.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -108,7 +120,21 @@ func (h *testHost) SpawnVMProcessWithRef(_ context.Context, ref pluginsdk.VMRef,
 		return 0, errors.New("already locked")
 	}
 	h.locks[ref.Name] = f
-	return os.Getpid(), nil
+	pid := os.Getpid() + h.spawns
+	if h.pids == nil {
+		h.pids = map[int]string{}
+	}
+	h.pids[pid] = ref.Name
+	return pid, nil
+}
+
+func (h *testHost) StopVMProcess(_ context.Context, pid int) error {
+	name := h.pids[pid]
+	if name == "" {
+		return nil
+	}
+	delete(h.pids, pid)
+	return h.StopVMProcessByRef(context.Background(), pluginsdk.VMRef{Name: name})
 }
 
 func (h *testHost) StopVMProcessByRef(_ context.Context, ref pluginsdk.VMRef) error {
@@ -127,7 +153,7 @@ func testEngine(t *testing.T) (*engine, *testHost, map[string]any) {
 	if err := os.WriteFile(file, []byte("firmware fixture"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := &testHost{t: t, locks: map[string]*os.File{}}
+	h := &testHost{t: t, locks: map[string]*os.File{}, pids: map[int]string{}}
 	e := newEngine(filepath.Join(root, "vms"), h, file)
 	e.socketLimit = 4096 // All QMP operations below use the in-memory transport.
 	if err := os.MkdirAll(e.root, 0o700); err != nil {
@@ -391,5 +417,46 @@ func TestIncompleteCreateAndFailedStartCleanup(t *testing.T) {
 	e.socketLimit = 107
 	if err := e.create(ctx, driver.CreateRequest{Name: "long", Options: opts}); err == nil || !strings.Contains(err.Error(), "QMP socket path") {
 		t.Fatalf("long path accepted: %v", err)
+	}
+}
+
+func TestStartFailureCleanupIsScopedToConfirmedSpawn(t *testing.T) {
+	e, h, opts := testEngine(t)
+	ctx := context.Background()
+	for _, name := range []string{"startup-fails", "readiness-fails"} {
+		if err := e.create(ctx, driver.CreateRequest{Name: name, Options: opts}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An unsuccessful reverse spawn call does not grant ownership of any
+	// existing process with the same ref, so it must not trigger ref-wide stop.
+	pid, err := h.SpawnVMProcessWithRef(ctx, pluginsdk.VMRef{DriverID: DriverID, Name: "startup-fails"}, e.exe, []string{"run", filepath.Join(e.root, "startup-fails")}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.failSpawn = true
+	if err := e.start(ctx, "startup-fails"); err == nil {
+		t.Fatal("spawn failure was lost")
+	}
+	if len(h.locks) != 1 {
+		t.Fatalf("failed spawn changed existing jobs: %v", h.locks)
+	}
+	h.failSpawn = false
+	if err := h.StopVMProcess(ctx, pid); err != nil {
+		t.Fatal(err)
+	}
+	// Once spawn succeeds, an explicit failed readiness status must stop the
+	// exact returned PID and release its runner lock.
+	e.query = func(_ context.Context, _, command string) (json.RawMessage, error) {
+		if command == "query-status" {
+			return json.RawMessage(`{"status":"unexpected"}`), nil
+		}
+		return nil, errors.New("unexpected QMP call")
+	}
+	if err := e.start(ctx, "readiness-fails"); err == nil {
+		t.Fatal("failed readiness was accepted")
+	}
+	if len(h.locks) != 0 {
+		t.Fatalf("failed readiness left runner process: %v", h.locks)
 	}
 }

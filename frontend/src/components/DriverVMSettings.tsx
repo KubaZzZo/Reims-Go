@@ -15,6 +15,8 @@ export const DriverVMSettings: React.FC<{ locale: Locale; vm: VMInfo; onClose: (
   const [busy, setBusy] = useState(false)
   const reportError = useRef(onError)
   reportError.current = onError
+  const currentLocale = useRef(locale)
+  currentLocale.current = locale
   useEffect(() => {
     let current = true
     setDriver(undefined)
@@ -29,9 +31,13 @@ export const DriverVMSettings: React.FC<{ locale: Locale; vm: VMInfo; onClose: (
         setDriver(found)
         setValues(initial)
       }
-    }).catch((err) => { if (current) reportError.current(t(locale, 'failGeneric'), err) })
+    }).catch((err) => { if (current) reportError.current(t(currentLocale.current, 'failGeneric'), err) })
     return () => { current = false }
   }, [vm.driver_id, vm.name])
+  const change = (next: Record<string, unknown>, patch: Record<string, unknown>) => {
+    setValues(next)
+    setChanges((previous) => applyDriverSettingChange(baseline.current, previous, patch))
+  }
   const save = async () => {
     setBusy(true)
     try {
@@ -42,7 +48,7 @@ export const DriverVMSettings: React.FC<{ locale: Locale; vm: VMInfo; onClose: (
   }
   return <Modal title={vm.name} closeLabel={t(locale, 'close')} onClose={onClose} dismissable={!busy}>
     <div className="dialog-body">
-      {driver?.settings_schema && <SchemaForm locale={locale} schema={driver.settings_schema} values={values} onChange={(next, patch) => { const state = applyDriverSettingChange(baseline.current, changes, next, patch); setValues(state.values); setChanges(state.changes) }} disabled={busy || vm.state !== 'stopped'} />}
+      {driver?.settings_schema && <SchemaForm locale={locale} schema={driver.settings_schema} values={values} onChange={change} disabled={busy || vm.state !== 'stopped'} />}
     </div>
     <div className="dialog-foot"><Button onClick={onClose} disabled={busy}>{t(locale, 'cancel')}</Button><Button variant="primary" busy={busy} disabled={!driver?.settings_schema || vm.state !== 'stopped'} onClick={() => void save()}>{t(locale, 'save')}</Button></div>
   </Modal>

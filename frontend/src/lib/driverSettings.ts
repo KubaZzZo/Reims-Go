@@ -1,6 +1,6 @@
 import type { DriverSummary, VMInfo } from '../types'
 
-/** Only schema-owned values are sent back; VM metadata is never a setting. */
+/** Read schema-owned settings from nested and legacy flat driver data. */
 export function driverSettingValues(driver: DriverSummary, vm: VMInfo): Record<string, unknown> {
   const values: Record<string, unknown> = {}
   const data = vm.driver_data ?? {}
@@ -17,13 +17,12 @@ export function driverSettingValues(driver: DriverSummary, vm: VMInfo): Record<s
 export function applyDriverSettingChange(
   baseline: Record<string, unknown>,
   changes: Record<string, unknown>,
-  next: Record<string, unknown>,
   patch: Record<string, unknown>,
-): { values: Record<string, unknown>; changes: Record<string, unknown> } {
+): Record<string, unknown> {
   const merged = { ...changes }
   for (const [key, value] of Object.entries(patch)) {
     if (Object.is(value, baseline[key])) delete merged[key]
     else merged[key] = value
   }
-  return { values: next, changes: merged }
+  return merged
 }

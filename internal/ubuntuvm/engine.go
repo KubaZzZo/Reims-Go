@@ -24,6 +24,10 @@ type processHost interface {
 	StopVMProcessByRef(context.Context, pluginsdk.VMRef) error
 }
 
+type processHostByPID interface {
+	StopVMProcess(context.Context, int) error
+}
+
 type engine struct {
 	root string
 	host processHost
@@ -140,9 +144,7 @@ func (e *engine) show(ctx context.Context, name string) (driver.VMInfo, error) {
 		state = "starting"
 		var raw json.RawMessage
 		var qerr error
-		if e.query == nil {
-			state = "starting"
-		} else {
+		if e.query != nil {
 			raw, qerr = e.query(ctx, dir, "query-status")
 		}
 		if qerr == nil {
@@ -199,16 +201,26 @@ func (e *engine) list(ctx context.Context) ([]driver.VMInfo, error) {
 	}
 	var out []driver.VMInfo
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
 			continue
 		}
 		dir := filepath.Join(e.root, entry.Name())
 		if driver.ReadOwnerDriver(dir) != DriverID {
 			continue
 		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("owned VM %q must not be a symlink", entry.Name())
+		}
 		vm, err := e.show(ctx, entry.Name())
 		if err != nil {
 			vm = driver.VMInfo{Name: entry.Name(), DriverID: DriverID, Directory: dir, State: "broken", Capabilities: capabilities}
+			live, lockErr := running(dir)
+			if lockErr != nil {
+				return nil, fmt.Errorf("inspect owned VM %q: %w", entry.Name(), lockErr)
+			}
+			if live {
+				vm.State = "starting"
+			}
 		}
 		out = append(out, vm)
 	}
@@ -339,8 +351,12 @@ func (e *engine) start(ctx context.Context, name string) error {
 	if err := removeIfPresent(filepath.Join(vm.Directory, "exit.json")); err != nil {
 		return err
 	}
-	_, err = e.host.SpawnVMProcessWithRef(ctx, pluginsdk.VMRef{DriverID: DriverID, Name: name}, e.exe, []string{"run", vm.Directory}, vm.Directory, nil)
+	pid, err := e.host.SpawnVMProcessWithRef(ctx, pluginsdk.VMRef{DriverID: DriverID, Name: name}, e.exe, []string{"run", vm.Directory}, vm.Directory, nil)
 	if err != nil {
+		// The host may reject a duplicate ref or return an ambiguous transport
+		// error after spawning. Never stop by ref here: that could terminate a
+		// process owned by an earlier request. The bounded call leaves cleanup
+		// to the host's VM process manager, which owns the process record.
 		return err
 	}
 	tick := time.NewTicker(50 * time.Millisecond)
@@ -354,8 +370,9 @@ func (e *engine) start(ctx context.Context, name string) error {
 			err = errors.New("QEMU failed to start; inspect process.log")
 		}
 		if err != nil || startCtx.Err() != nil {
-			stopErr := e.cleanupStart(name)
-			return errors.Join(err, startCtx.Err(), stopErr)
+			// Spawn succeeded, and this lifecycle request still owns the
+			// operation lock. Clean up only the process returned by that spawn.
+			return errors.Join(err, startCtx.Err(), e.cleanupStart(pid))
 		}
 		select {
 		case <-startCtx.Done():
@@ -364,10 +381,17 @@ func (e *engine) start(ctx context.Context, name string) error {
 	}
 }
 
-func (e *engine) cleanupStart(name string) error {
+func (e *engine) cleanupStart(pid int) error {
+	if pid <= 0 {
+		return nil
+	}
+	host, ok := e.host.(processHostByPID)
+	if !ok {
+		return errors.New("host does not support process cleanup by PID")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return e.host.StopVMProcessByRef(ctx, pluginsdk.VMRef{DriverID: DriverID, Name: name})
+	return host.StopVMProcess(ctx, pid)
 }
 
 func (e *engine) stop(ctx context.Context, name string, force bool) error {
