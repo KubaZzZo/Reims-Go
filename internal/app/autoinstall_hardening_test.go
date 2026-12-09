@@ -126,6 +126,24 @@ func TestHostUIConfirmCannotSpoofProtectedPhasePromptOrCrossPhase(t *testing.T) 
 	if err := a.authorizeProtectedPhase(context.Background(), mgr, pid, vm, driver.PhaseRecovery, false, false); err == nil || !strings.Contains(err.Error(), "confirmation_required") {
 		t.Fatalf("installer grant must not authorize recovery phase; got err=%v", err)
 	}
+	key := phaseGrantKey{pluginID: pid, vmKey: vm.Ref().Key()}
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		a.confirmMu.Lock()
+		inFlight := a.protectedPhaseInFlight[key]
+		a.confirmMu.Unlock()
+		if !inFlight {
+			break
+		}
+		select {
+		case <-deadline.C:
+			t.Fatal("protected-phase confirmation goroutine did not finish")
+		case <-tick.C:
+		}
+	}
 }
 
 func TestControlAutoInstallRejectsMissingDataRootAndRequiresConfirmForResume(t *testing.T) {
