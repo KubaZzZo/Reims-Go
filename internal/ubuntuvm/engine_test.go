@@ -39,6 +39,8 @@ type testHost struct {
 	locks     map[string]*os.File
 	pids      map[int]string
 	spawns    int
+	pidStops  int
+	refStops  int
 	fail      bool
 	failSpawn bool
 }
@@ -129,19 +131,25 @@ func (h *testHost) SpawnVMProcessWithRef(_ context.Context, ref pluginsdk.VMRef,
 }
 
 func (h *testHost) StopVMProcess(_ context.Context, pid int) error {
+	h.pidStops++
 	name := h.pids[pid]
 	if name == "" {
 		return nil
 	}
 	delete(h.pids, pid)
-	return h.StopVMProcessByRef(context.Background(), pluginsdk.VMRef{Name: name})
+	return h.releaseRunner(name)
 }
 
 func (h *testHost) StopVMProcessByRef(_ context.Context, ref pluginsdk.VMRef) error {
-	if f := h.locks[ref.Name]; f != nil {
+	h.refStops++
+	return h.releaseRunner(ref.Name)
+}
+
+func (h *testHost) releaseRunner(name string) error {
+	if f := h.locks[name]; f != nil {
 		filelock.Unlock(f)
 		f.Close()
-		delete(h.locks, ref.Name)
+		delete(h.locks, name)
 	}
 	return nil
 }
@@ -423,28 +431,32 @@ func TestIncompleteCreateAndFailedStartCleanup(t *testing.T) {
 func TestStartFailureCleanupIsScopedToConfirmedSpawn(t *testing.T) {
 	e, h, opts := testEngine(t)
 	ctx := context.Background()
-	for _, name := range []string{"startup-fails", "readiness-fails"} {
+	for _, name := range []string{"startup-fails", "readiness-fails", "existing"} {
 		if err := e.create(ctx, driver.CreateRequest{Name: name, Options: opts}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// An unsuccessful reverse spawn call does not grant ownership of any
-	// existing process with the same ref, so it must not trigger ref-wide stop.
-	pid, err := h.SpawnVMProcessWithRef(ctx, pluginsdk.VMRef{DriverID: DriverID, Name: "startup-fails"}, e.exe, []string{"run", filepath.Join(e.root, "startup-fails")}, "", nil)
+	// An unsuccessful reverse spawn call does not grant ownership of a
+	// separately broker-owned process, so it must not trigger PID or ref cleanup.
+	existingPID, err := h.SpawnVMProcessWithRef(ctx, pluginsdk.VMRef{DriverID: DriverID, Name: "existing"}, e.exe, []string{"run", filepath.Join(e.root, "existing")}, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	spawnsBeforeFailure, pidStopsBeforeFailure, refStopsBeforeFailure := h.spawns, h.pidStops, h.refStops
 	h.failSpawn = true
 	if err := e.start(ctx, "startup-fails"); err == nil {
 		t.Fatal("spawn failure was lost")
 	}
-	if len(h.locks) != 1 {
-		t.Fatalf("failed spawn changed existing jobs: %v", h.locks)
+	if h.spawns != spawnsBeforeFailure+1 {
+		t.Fatalf("failed start did not attempt host spawn: before=%d after=%d", spawnsBeforeFailure, h.spawns)
+	}
+	if h.pidStops != pidStopsBeforeFailure || h.refStops != refStopsBeforeFailure {
+		t.Fatalf("failed spawn requested cleanup: PID stops %d->%d, ref stops %d->%d", pidStopsBeforeFailure, h.pidStops, refStopsBeforeFailure, h.refStops)
+	}
+	if h.pids[existingPID] != "existing" || h.locks["existing"] == nil {
+		t.Fatal("failed spawn disturbed the existing broker-owned process")
 	}
 	h.failSpawn = false
-	if err := h.StopVMProcess(ctx, pid); err != nil {
-		t.Fatal(err)
-	}
 	// Once spawn succeeds, an explicit failed readiness status must stop the
 	// exact returned PID and release its runner lock.
 	e.query = func(_ context.Context, _, command string) (json.RawMessage, error) {
@@ -453,10 +465,17 @@ func TestStartFailureCleanupIsScopedToConfirmedSpawn(t *testing.T) {
 		}
 		return nil, errors.New("unexpected QMP call")
 	}
+	pidStopsBeforeReadinessFailure, refStopsBeforeReadinessFailure := h.pidStops, h.refStops
 	if err := e.start(ctx, "readiness-fails"); err == nil {
 		t.Fatal("failed readiness was accepted")
 	}
-	if len(h.locks) != 0 {
-		t.Fatalf("failed readiness left runner process: %v", h.locks)
+	if h.pidStops != pidStopsBeforeReadinessFailure+1 || h.refStops != refStopsBeforeReadinessFailure {
+		t.Fatalf("readiness failure cleanup scope: PID stops %d->%d, ref stops %d->%d", pidStopsBeforeReadinessFailure, h.pidStops, refStopsBeforeReadinessFailure, h.refStops)
+	}
+	if h.pids[existingPID] != "existing" || h.locks["existing"] == nil {
+		t.Fatal("readiness cleanup disturbed another VM process")
+	}
+	if len(h.locks) != 1 || len(h.pids) != 1 {
+		t.Fatalf("failed readiness left runner state: locks=%v pids=%v", h.locks, h.pids)
 	}
 }
