@@ -23,7 +23,7 @@ func jsonArg(value any) string {
 // Arguments uses JSON block nodes so commas and spaces in user paths cannot
 // become QEMU options. The writable firmware copy belongs to this instance.
 func Arguments(c Config, dir string) []string {
-	args := []string{"-name", filepath.Base(dir), "-machine", "q35", "-accel", c.Accelerator, "-smp", strconv.Itoa(c.CPUs), "-m", c.Memory,
+	args := []string{"-name", filepath.Base(dir), "-machine", "q35,pflash0=code,pflash1=vars", "-accel", c.Accelerator, "-smp", strconv.Itoa(c.CPUs), "-m", c.Memory,
 		"-qmp", "unix:qmp.sock,server=on,wait=off", "-display", c.Display, "-device", "virtio-vga", "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet",
 		"-serial", "file:serial.log", "-D", "qemu.log", "-boot", "menu=on"}
 	addDisk := func(id, path, format string, ro bool) {
@@ -32,7 +32,6 @@ func Arguments(c Config, dir string) []string {
 	}
 	addDisk("code", c.OVMFCode, "raw", true)
 	addDisk("vars", filepath.Join(dir, "OVMF_VARS.fd"), "raw", false)
-	args = append(args, "-machine", "pflash0=code,pflash1=vars")
 	addDisk("system", filepath.Join(dir, "system.qcow2"), "qcow2", false)
 	args = append(args, "-device", "virtio-blk-pci,drive=system")
 	if c.ISO != "" {
