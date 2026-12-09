@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/pkg/pluginsdk"
@@ -21,23 +22,55 @@ func Serve(ctx context.Context, srv *pluginsdk.Server, exe string) error {
 func serveEngine(ctx context.Context, srv *pluginsdk.Server, e *engine) error {
 	for _, method := range []string{"list", "show", "validateCreate", "create", "validateSet", "set", "start", "stop", "delete", "logs", "phase"} {
 		srv.Handle("driver/"+method, func(ctx context.Context, raw json.RawMessage) (any, error) {
-			e.mu.Lock()
-			defer e.mu.Unlock()
 			init := srv.InitInfo()
 			if init.DataDir == "" || !init.HasFeature("host.vm.spawn.ref") {
 				return nil, errors.New("host must provide a data directory and host.vm.spawn.ref")
 			}
-			e.root = filepath.Join(init.DataDir, "vms")
-			unlock, err := e.lock(ctx)
-			if err != nil {
-				return nil, err
-			}
-			defer unlock()
-			return e.dispatch(ctx, method, raw)
+			return e.call(ctx, filepath.Join(init.DataDir, "vms"), method, raw)
 		})
 	}
 	srv.SetCapability("guestDrivers", []string{DriverID})
 	return srv.Serve(ctx)
+}
+
+// Each request owns its engine view. Inventory must never wait for a lifecycle
+// operation: the host's permission checks synchronously reenter driver/list.
+// The file lock still serializes all mutations, including other Sidecars.
+func (e *engine) call(ctx context.Context, root, method string, raw json.RawMessage) (any, error) {
+	request := *e
+	request.root = root
+	timeout := 45 * time.Second
+	if method == "start" {
+		timeout = 20 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if method == "list" || method == "show" || method == "phase" || method == "logs" {
+		unlock, acquired, err := request.tryLock()
+		if err != nil {
+			return nil, err
+		}
+		if acquired {
+			defer unlock()
+		} else {
+			// Atomic config/owner records and the runner's independent run.lock
+			// provide a local snapshot without QMP or lifecycle dependencies.
+			request.query = nil
+		}
+	} else {
+		unlock, err := request.lock(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return request.dispatch(ctx, method, raw)
 }
 
 func issues(err error) any {

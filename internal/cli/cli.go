@@ -21,7 +21,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/plugin"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
-	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 // Package cli is reims-go's command-line mode. The single reims-go.exe opens
@@ -504,17 +503,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if args[0] == "show" {
 			return printJSON(vm)
 		}
-		if err := svc.Stop(ctx, vm.Ref(), false, os.Stdout, os.Stderr); err != nil {
-			return err
-		}
-		if viaWindow && windowHandoffWorks {
+		return restartVM(ctx, svc, vm, func() error {
 			return startInWindow(ctx, cfg, vm.DriverID, vm.Name)
-		}
-		if err := requireDirectNetwork(vm); err != nil {
-			return err
-		}
-		_, err = svc.Start(vmstart.WithPrimaryDisplayOnly(ctx), vm.Ref(), os.Stdout, os.Stderr)
-		return err
+		}, viaWindow && windowHandoffWorks)
 	case "start":
 		driverID, name, err := parseVMTarget(args)
 		if err != nil {

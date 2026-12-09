@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver"
@@ -26,7 +25,6 @@ type processHost interface {
 }
 
 type engine struct {
-	mu   sync.Mutex
 	root string
 	host processHost
 	exe  string
@@ -87,6 +85,22 @@ func (e *engine) lock(ctx context.Context) (func(), error) {
 	return filelock.Acquire(ctx, filepath.Join(e.root, ".operations.lock"), 50*time.Millisecond)
 }
 
+func (e *engine) tryLock() (func(), bool, error) {
+	if err := os.MkdirAll(e.root, 0o700); err != nil {
+		return nil, false, err
+	}
+	f, err := os.OpenFile(filepath.Join(e.root, ".operations.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false, err
+	}
+	acquired, err := filelock.TryLock(f)
+	if err != nil || !acquired {
+		_ = f.Close()
+		return nil, false, err
+	}
+	return func() { filelock.Unlock(f); _ = f.Close() }, true, nil
+}
+
 func running(dir string) (bool, error) {
 	f, err := os.OpenFile(filepath.Join(dir, "run.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -124,7 +138,13 @@ func (e *engine) show(ctx context.Context, name string) (driver.VMInfo, error) {
 	}
 	if live {
 		state = "starting"
-		raw, qerr := e.query(ctx, dir, "query-status")
+		var raw json.RawMessage
+		var qerr error
+		if e.query == nil {
+			state = "starting"
+		} else {
+			raw, qerr = e.query(ctx, dir, "query-status")
+		}
 		if qerr == nil {
 			var status struct {
 				Status string `json:"status"`
@@ -280,6 +300,12 @@ func (e *engine) set(ctx context.Context, req driver.SetRequest, validateOnly bo
 }
 
 func (e *engine) start(ctx context.Context, name string) error {
+	startCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	ctx = startCtx
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	vm, err := e.show(ctx, name)
 	if err != nil {
 		return err
@@ -317,8 +343,6 @@ func (e *engine) start(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	startCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -330,7 +354,7 @@ func (e *engine) start(ctx context.Context, name string) error {
 			err = errors.New("QEMU failed to start; inspect process.log")
 		}
 		if err != nil || startCtx.Err() != nil {
-			stopErr := e.host.StopVMProcessByRef(context.Background(), pluginsdk.VMRef{DriverID: DriverID, Name: name})
+			stopErr := e.cleanupStart(name)
 			return errors.Join(err, startCtx.Err(), stopErr)
 		}
 		select {
@@ -338,6 +362,12 @@ func (e *engine) start(ctx context.Context, name string) error {
 		case <-tick.C:
 		}
 	}
+}
+
+func (e *engine) cleanupStart(name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return e.host.StopVMProcessByRef(ctx, pluginsdk.VMRef{DriverID: DriverID, Name: name})
 }
 
 func (e *engine) stop(ctx context.Context, name string, force bool) error {

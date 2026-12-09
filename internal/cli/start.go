@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -54,6 +55,29 @@ func startVM(ctx context.Context, cfg *config.Config, driverID, name string, via
 		return err
 	}
 	_, err = svc.Start(vmstart.WithPrimaryDisplayOnly(ctx), vm.Ref(), os.Stdout, os.Stderr)
+	return err
+}
+
+type restartLifecycle interface {
+	Stop(context.Context, driver.VMRef, bool, io.Writer, io.Writer) error
+	Start(context.Context, driver.VMRef, io.Writer, io.Writer) (driver.StartResult, error)
+}
+
+func restartVM(ctx context.Context, svc restartLifecycle, vm driver.VMInfo, handoff func() error, viaWindow bool) error {
+	// Direct-start eligibility must be checked while the original VM is still
+	// running. Desktop handoff supplies the persistent bridge services itself.
+	if !viaWindow {
+		if err := requireDirectNetwork(vm); err != nil {
+			return err
+		}
+	}
+	if err := svc.Stop(ctx, vm.Ref(), false, os.Stdout, os.Stderr); err != nil {
+		return err
+	}
+	if viaWindow {
+		return handoff()
+	}
+	_, err := svc.Start(vmstart.WithPrimaryDisplayOnly(ctx), vm.Ref(), os.Stdout, os.Stderr)
 	return err
 }
 

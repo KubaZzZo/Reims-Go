@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/Nwflower/reims-go/internal/filelock"
 	"github.com/Nwflower/reims-go/internal/testutil/socketdir"
 	"github.com/Nwflower/reims-go/pkg/pluginsdk"
 )
@@ -84,6 +87,52 @@ func TestSidecarHandshakeAndLifecycleRPC(t *testing.T) {
 	create := map[string]any{"driver_id": DriverID, "name": "ubuntu", "options": opts}
 	call("driver/validateCreate", create, false)
 	call("driver/create", create, false)
+	// A busy cross-process operation lock must not block inventory. The snapshot
+	// must still expose another VM as running based on its run.lock.
+	second := map[string]any{"driver_id": DriverID, "name": "peer", "options": opts}
+	call("driver/create", second, false)
+	peerDir := filepath.Join(root, "vms", "peer")
+	peerLock, err := os.OpenFile(filepath.Join(peerDir, "run.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked, err := filelock.TryLock(peerLock)
+	if err != nil || !locked {
+		t.Fatalf("lock peer runner state: %v", err)
+	}
+	defer func() { filelock.Unlock(peerLock); _ = peerLock.Close() }()
+	snapshotEngine := *e
+	snapshotEngine.root = filepath.Join(root, "vms")
+	operationUnlock, err := snapshotEngine.lock(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	operationLocked := true
+	t.Cleanup(func() {
+		if operationLocked {
+			operationUnlock()
+		}
+	})
+	var snapshot struct {
+		VMs []struct {
+			Name  string `json:"name"`
+			State string `json:"state"`
+		} `json:"vms"`
+	}
+	if err := json.Unmarshal(call("driver/list", nil, false), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	foundRunning := false
+	for _, vm := range snapshot.VMs {
+		if vm.Name == "peer" && (vm.State == "running" || vm.State == "starting") {
+			foundRunning = true
+		}
+	}
+	if !foundRunning {
+		t.Fatalf("busy inventory snapshot hid running peer: %+v", snapshot.VMs)
+	}
+	operationUnlock()
+	operationLocked = false
 	ref := map[string]any{"name": "ubuntu", "ref": pluginsdk.VMRef{DriverID: DriverID, Name: "ubuntu"}}
 	call("driver/show", ref, false)
 	call("driver/phase", ref, false)
@@ -91,7 +140,8 @@ func TestSidecarHandshakeAndLifecycleRPC(t *testing.T) {
 	set := map[string]any{"name": "ubuntu", "changes": map[string]any{"cpus": 4}}
 	call("driver/validateSet", set, false)
 	call("driver/set", set, false)
-	for i := 0; i < 2; i++ { // restart uses the same stop/start lifecycle.
+	// Existing lifecycle RPC starts use the deterministic host double.
+	for i := 0; i < 2; i++ {
 		call("driver/start", ref, false)
 		call("driver/stop", ref, false)
 	}
@@ -99,7 +149,7 @@ func TestSidecarHandshakeAndLifecycleRPC(t *testing.T) {
 	ref["force"] = true
 	call("driver/stop", ref, false)
 	call("driver/delete", ref, false)
-	if got := string(call("driver/list", nil, false)); !strings.Contains(got, `"vms":null`) && !strings.Contains(got, `"vms":[]`) {
+	if got := string(call("driver/list", nil, false)); !strings.Contains(got, `"name":"peer"`) {
 		t.Fatal(got)
 	}
 	ref["ref"] = pluginsdk.VMRef{DriverID: "builtin.driver.reims-macos", Name: "ubuntu"}

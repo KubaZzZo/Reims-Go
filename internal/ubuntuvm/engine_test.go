@@ -19,11 +19,77 @@ import (
 	"github.com/Nwflower/reims-go/pkg/pluginsdk"
 )
 
+func TestHelperUbuntuSidecar(t *testing.T) {
+	if os.Getenv("REIMS_TEST_UBUNTU_SIDECAR") != "1" {
+		return
+	}
+	_ = Serve(context.Background(), pluginsdk.New(), os.Getenv("REIMS_TEST_UBUNTU_EXE"))
+	os.Exit(0)
+}
+
 type testHost struct {
 	t      *testing.T
 	locks  map[string]*os.File
 	spawns int
 	fail   bool
+}
+
+func TestStartWithRealBrokerInventoryReentry(t *testing.T) {
+	e, _, opts := testEngine(t)
+	ctx := context.Background()
+	layout := plugin.NewPluginsLayout(filepath.Dir(e.root))
+	e.root = filepath.Join(layout.DataDir(PluginID), "vms")
+	if err := os.MkdirAll(e.root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.create(ctx, driver.CreateRequest{Name: "reentry", Options: opts}); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REIMS_TEST_UBUNTU_SIDECAR", "1")
+	t.Setenv("REIMS_TEST_UBUNTU_EXE", filepath.Join(e.root, "missing-safe-executable"))
+	reg := plugin.NewRegistry(nil)
+	broker := plugin.NewBroker(layout, reg, nil)
+	sup := plugin.NewSidecarSupervisor(plugin.SidecarOptions{
+		PluginID: PluginID, ExePath: exe, Args: []string{"-test.run=^TestHelperUbuntuSidecar$"},
+		DataDir: layout.DataDir(PluginID), Broker: broker, Registry: reg,
+	})
+	t.Cleanup(sup.Stop)
+	if err := reg.Register(plugin.PluginDef{
+		Manifest: plugin.Manifest{ID: PluginID, Version: "1.0.0", Permissions: []string{"driver:vm", "process:spawn"}, Contributes: plugin.Contributes{GuestDrivers: []plugin.GuestDriverContribution{{ID: DriverID}}}},
+		Source:   plugin.SourceBuiltin, Desired: true,
+		Activate: func(_ context.Context, sc *plugin.Scope) error {
+			reg.RegisterGuestDriver(sc, DriverID, driver.NewSidecarDriver(plugin.GuestDriverContribution{ID: DriverID}, sup))
+			sc.OnDispose(sup.Stop)
+			return nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reg.Reconcile(ctx)
+	router := driver.NewRouter(reg, nil)
+	reg.SetInUseChecker(router.PluginInUseChecker())
+	_, err = router.ListAllVMs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	registered, found := reg.GuestDriver(DriverID)
+	guestDriver, ok := registered.(driver.Driver)
+	if !found || !ok {
+		t.Fatal("Sidecar guest driver was not registered")
+	}
+	_, err = guestDriver.Start(callCtx, driver.StartRequest{Ref: driver.VMRef{DriverID: DriverID, Name: "reentry"}})
+	if err == nil || !strings.Contains(err.Error(), "executable not found") {
+		t.Fatalf("expected Broker to deny the safe placeholder executable after successful inventory reentry, got %v", err)
+	}
+	if !sup.IsRunning() {
+		t.Fatal("Sidecar stopped before test cleanup")
+	}
 }
 
 func (h *testHost) SpawnVMProcessWithRef(_ context.Context, ref pluginsdk.VMRef, _ string, args []string, _ string, _ []string) (int, error) {
