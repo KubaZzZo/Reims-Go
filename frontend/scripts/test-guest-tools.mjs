@@ -53,6 +53,7 @@ after(() => { delete globalThis.window })
 
 test('Linux VM panels match the driver, retain access actions, and reflect graphics state', () => {
   const stopped = fixture.renderDriver('demo.linux')
+  assert.equal(stopped.match(/>设置…</g)?.length, 1)
   assert.match(stopped, /driver-conn-title/)
   assert.match(stopped, /自动 · SDL/)
   assert.match(stopped, /Linux · x86_64/)
@@ -61,6 +62,7 @@ test('Linux VM panels match the driver, retain access actions, and reflect graph
   assert.match(running, /VirGL · SDL/)
   assert.match(running, /endpoints-title/)
   const other = fixture.renderDriver('other.driver')
+  assert.equal(other.match(/>设置…</g)?.length, 1)
   assert.doesNotMatch(other, /driver-conn-title/)
   assert.match(other, /endpoints-title/)
 })
