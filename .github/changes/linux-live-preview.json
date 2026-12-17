@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["KubaZzZo"],
+  "zh": "修复 Linux 虚拟机预览滞留在启动画面的问题。切回窗口时立即刷新，运行时间按秒更新，满一小时后仍显示秒数。",
+  "en": "Refresh Linux VM previews on focus and stop showing cached boot frames as live. Update uptime every second, including after the first hour."
+}

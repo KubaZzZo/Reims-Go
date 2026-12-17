@@ -1,0 +1,7 @@
+{
+  "group": "improvements",
+  "order": 0,
+  "authors": ["KubaZzZo"],
+  "zh": "Linux 虚拟机设置按处理器与内存、图形与显示器、存储与网络和高级选项分组，连接工具仍可从详情页使用。",
+  "en": "Group Linux VM settings by compute, display, storage and networking, and advanced options. Keep connection tools on the VM details page."
+}
