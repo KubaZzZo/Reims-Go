@@ -57,8 +57,12 @@ import { TechInfo } from './vmPage/techInfo'
 
 const PRIMARY_SHORTCUT = 'Ctrl+Enter'
 
+const PluginPanelFrame = React.lazy(() => import('./PluginPanelFrame').then(m => ({ default: m.PluginPanelFrame })))
+
 interface Props {
   locale: Locale
+  appearance?: 'light' | 'dark'
+  onPanelSaved?: () => void
   /** The VM's identifier (folder, CLI, reims-ctl). */
   name: string
   driverID: string
@@ -142,6 +146,7 @@ function ShutdownButton({ locale, busyAction, onAction }: Pick<Props, 'locale' |
 }
 
 export const VMPage: React.FC<Props> = ({
+  appearance = 'light', onPanelSaved,
   locale, name, driverID, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, currentAgentVersion, guideActive, installGuideEnabled, detail, vmInfo, host, pending, busyAction, exportingDiagnostics = false, onAction, onPluginCommand, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI, fullscreenHotkey, agentSession, provisionReady, autoInstallers, onStopAgentSession, onPauseAgentSession, onResumeAgentSession,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
@@ -154,6 +159,15 @@ export const VMPage: React.FC<Props> = ({
   const vmKey = `${driverID}:${name}`
   const transitioning = state === 'starting' || state === 'stopping' || state === 'suspending' || state === 'resuming'
   const isMacOSDriver = isMacOSDriverID(driverID)
+  const panels = !isMacOSDriver && !vmInfo?.driver_unavailable && pluginUI?.asset_token
+    ? (pluginUI.panels ?? []).filter(p => p.slot === 'vm.card' && p.pluginId && pluginUI.vm_panel_drivers?.[p.pluginId]?.includes(driverID))
+    : []
+  const [settingsRequest, setSettingsRequest] = useState(0)
+  // Inline panels already summarize forwarded ports. Keep actionable endpoints and other transports.
+  const visibleEndpoints = panels.length && !running
+    ? vmInfo?.endpoints?.filter(ep => ep.ready || (ep.kind !== 'ssh' && ep.kind !== 'tcp'))
+    : vmInfo?.endpoints
+  const panelSection = useRef<HTMLElement>(null)
   const toolbarMenus = (pluginUI?.menus ?? []).filter(({ slot, when }) => {
     if (slot !== 'vm.toolbar') return false
     switch (when) {
@@ -504,6 +518,12 @@ export const VMPage: React.FC<Props> = ({
               </span>
             </Tip>
           )}
+          {panels.length > 0 && (
+            <Button icon={<Settings size={14} aria-hidden="true" />} disabled={transitioning} onClick={() => {
+              setSettingsRequest(value => value + 1)
+              panelSection.current?.scrollIntoView({ block: 'nearest' })
+            }}>{tr('settingsEllipsis')}</Button>
+          )}
           {menu}
           <span className="rg-slot-anchor" data-rg-slot="vm.toolbar" />
         </div>
@@ -606,7 +626,19 @@ export const VMPage: React.FC<Props> = ({
         />
       )}
 
-      {!isMacOSDriver && <EndpointSection locale={locale} endpoints={vmInfo?.endpoints} promotedEndpoint={promotedEndpoint} state={endpoints} />}
+      {panels.length > 0 && (
+        <section className="section" ref={panelSection} aria-labelledby="driver-conn-title">
+          <h2 className="section-title" id="driver-conn-title">{tr('connGroup')}</h2>
+          <React.Suspense fallback={null}>
+            {panels.map(panel => (
+              <PluginPanelFrame key={[vmKey, panel.pluginId, panel.id].join(':')} locale={locale} appearance={appearance}
+                panel={panel} assetToken={pluginUI!.asset_token!} headless maxHeight={1400}
+                vm={vmKey} vmState={state} settingsRequest={settingsRequest} onPanelSaved={onPanelSaved} />
+            ))}
+          </React.Suspense>
+        </section>
+      )}
+      {!isMacOSDriver && <EndpointSection locale={locale} endpoints={visibleEndpoints} promotedEndpoint={promotedEndpoint} state={endpoints} />}
 
       <SnapshotSection
         locale={locale} driverID={driverID} name={name} state={state} shown={showSnapshots}

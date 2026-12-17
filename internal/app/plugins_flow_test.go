@@ -49,6 +49,35 @@ func newPanelBridgeTestApp(t *testing.T, permissions ...string) *App {
 	return &App{pluginMgr: mgr}
 }
 
+func TestPluginUIVMPanelOwnership(t *testing.T) {
+	a := newPanelBridgeTestApp(t)
+	reg := a.pluginMgr.Registry()
+	for _, id := range []string{"vendor.owned", "vendor.noread"} {
+		permissions := []string{"ui:slot"}
+		if id == "vendor.owned" {
+			permissions = append(permissions, "vm:read")
+		}
+		m := plugin.Manifest{Schema: 1, ID: id, Version: "1.0.0", Name: plugin.LocalizedText{EnUS: id}, Permissions: permissions}
+		m.Entry.PanelDir = "ui"
+		m.Contributes.GuestDrivers = []plugin.GuestDriverContribution{{ID: id + ".driver"}}
+		m.Contributes.Panels = []plugin.PanelContribution{{ID: "tools", Slot: "vm.card", Entry: "tools.html"}}
+		if err := reg.Register(plugin.PluginDef{Manifest: m, Source: plugin.SourceBuiltin, Desired: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg.Reconcile(context.Background())
+	ui := a.GetPluginUIContributions()
+	if !reflect.DeepEqual(ui.VMPanelDrivers, map[string][]string{"vendor.owned": {"vendor.owned.driver"}}) {
+		t.Fatal(ui.VMPanelDrivers)
+	}
+	for _, p := range ui.Panels {
+		if p.PluginID == "vendor.owned" && p.Entry == "ui/tools.html" {
+			return
+		}
+	}
+	t.Fatal("missing packaged panel entry")
+}
+
 func TestPanelBridgeConfirmationAndCopy(t *testing.T) {
 	a := newPanelBridgeTestApp(t, "ui:notify", "ui:slot")
 	result, err := a.PanelBridgeCall("vendor.panel", "ui.confirm", map[string]any{

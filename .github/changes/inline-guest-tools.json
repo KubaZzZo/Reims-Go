@@ -1,0 +1,7 @@
+{
+  "group": "new",
+  "order": 0,
+  "authors": ["KubaZzZo"],
+  "zh": "Linux 虚拟机详情页显示图形、网络和系统信息。配套驱动可在连接区域内嵌工具和设置。",
+  "en": "Show graphics, network and system details for Linux VMs and let compatible guest drivers embed tools and settings in Connections."
+}

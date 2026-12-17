@@ -92,7 +92,7 @@ function vmSpecs({ locale, running, detail, vmInfo, isMacOSDriver, guestFamily, 
     const live = running && !!stats
     const guestOS = vmInfo.guest_os
     const osName = [guestOS?.distro || GUEST_FAMILY_LABEL[guestFamily] || '', guestOS?.version ?? ''].filter(Boolean).join(' ')
-    if (osName) {
+    if (osName && guestFamily !== 'linux') {
       specs.push({
         key: 'os', label: tr('factGuestOS'), icon: <Monitor size={15} aria-hidden="true" />, value: osName,
         tip: guestOS?.arch ? `${osName} · ${guestOS.arch}` : osName,
@@ -127,6 +127,22 @@ function vmSpecs({ locale, running, detail, vmInfo, isMacOSDriver, guestFamily, 
         tip: vmInfo.disk_summary,
         meter: { pct: diskPct, tone: meterTone(diskPct, 85, 95), idle: !diskKnown },
       })
+    }
+    if (guestFamily === 'linux') {
+      const settings = vmInfo.driver_data?.settings
+      const selected = vmInfo.driver_data?.graphics?.selected
+      const mode = running && selected && selected !== 'not_started' ? selected : settings?.gpu
+      const label = new Map([['auto', tr('resAuto')], ['virgl', 'VirGL'], ['venus', 'Venus'], ['2d', 'VirtIO 2D']]).get(mode)
+      if (label) {
+        const value = [label, settings?.display === 'sdl' && 'SDL'].filter(Boolean).join(' · ')
+        specs.push({ key: 'gfx', label: tr('factGraphics'), icon: <Monitor size={15} aria-hidden="true" />, value, tip: value })
+      }
+      if (vmInfo.network !== undefined) {
+        const value = tr(vmInfo.network ? 'netShared' : 'netOff')
+        specs.push({ key: 'net', label: tr('fieldNetwork'), icon: <Network size={15} aria-hidden="true" />, value, tip: value })
+      }
+      const value = [osName, guestOS?.arch].filter(Boolean).join(' · ')
+      specs.push({ key: 'os', label: tr('factGuestOS'), icon: <Globe size={15} aria-hidden="true" />, value, tip: value })
     }
   }
   return specs

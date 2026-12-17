@@ -14,6 +14,18 @@ before(async () => {
     import { ConnectionSection } from './components/vmPage/connections'
     export { showHostDropAck } from './App'
 
+    export function renderDriver(owner, state = 'stopped') {
+      const driverID = 'demo.linux'
+      const vmInfo = { name: 'dev', state, driver_id: driverID, guest_os: { family: 'linux', arch: 'x86_64' },
+        network: true, cpus: 4, memory: '4096M', disk_summary: '64G QCOW2', endpoints: [{ kind: 'ssh', port: 2226 }],
+        driver_data: { settings: { gpu: 'auto', display: 'sdl' }, graphics: { selected: 'virgl' } } }
+      const pluginUI = { asset_token: 'abcd', panels: [{ pluginId: 'vendor', slot: 'vm.card', id: 'tools', entry: 'ui/tools.html' }],
+        vm_panel_drivers: { vendor: [owner] } }
+      return renderToStaticMarkup(createElement(TooltipProvider, null, createElement(VMPage, {
+        locale: 'zh-CN', driverID, name: 'dev', state, detail: null, pending: [], host: {}, vmInfo, pluginUI,
+      })))
+    }
+
     export function render({ locale = 'en-US', installed = 21, bundled = 21, connected = true, denied, disabled = false } = {}) {
       const detail = {
         guest_tools_configured: true,
@@ -38,6 +50,20 @@ before(async () => {
   `)
 })
 after(() => { delete globalThis.window })
+
+test('Linux VM panels match the driver, retain access actions, and reflect graphics state', () => {
+  const stopped = fixture.renderDriver('demo.linux')
+  assert.match(stopped, /driver-conn-title/)
+  assert.match(stopped, /自动 · SDL/)
+  assert.match(stopped, /Linux · x86_64/)
+  assert.doesNotMatch(stopped, /endpoints-title/)
+  const running = fixture.renderDriver('demo.linux', 'running')
+  assert.match(running, /VirGL · SDL/)
+  assert.match(running, /endpoints-title/)
+  const other = fixture.renderDriver('other.driver')
+  assert.doesNotMatch(other, /driver-conn-title/)
+  assert.match(other, /endpoints-title/)
+})
 
 const permissionCopy = [
   ['en-US', 'File drop limited', 'File drops transfer via WebDAV. Enable Network Volumes for sh in macOS System Settings → Privacy & Security → Files and Folders'],

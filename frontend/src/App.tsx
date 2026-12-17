@@ -1462,6 +1462,8 @@ export const App: React.FC = () => {
                 <>
                   {renderVMTabs()}
                   <VMPage
+                  appearance={theme}
+                  onPanelSaved={() => void refresh(true)}
                   locale={locale}
                   name={selectedVM.name}
                   driverID={selectedVM.driver_id ?? ''}
