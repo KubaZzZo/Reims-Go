@@ -328,6 +328,7 @@ export namespace app {
 	    settings_pages?: plugin.SettingsPageContribution[];
 	    status_items?: plugin.StatusItemContribution[];
 	    panels?: plugin.PanelContribution[];
+	    vm_panel_drivers?: Record<string, Array<string>>;
 	    views?: plugin.ViewContribution[];
 	    image_sources?: plugin.ImageSourceContribution[];
 	    vm_templates?: plugin.VMTemplateContribution[];
@@ -351,6 +352,7 @@ export namespace app {
 	        this.settings_pages = this.convertValues(source["settings_pages"], plugin.SettingsPageContribution);
 	        this.status_items = this.convertValues(source["status_items"], plugin.StatusItemContribution);
 	        this.panels = this.convertValues(source["panels"], plugin.PanelContribution);
+	        this.vm_panel_drivers = source["vm_panel_drivers"];
 	        this.views = this.convertValues(source["views"], plugin.ViewContribution);
 	        this.image_sources = this.convertValues(source["image_sources"], plugin.ImageSourceContribution);
 	        this.vm_templates = this.convertValues(source["vm_templates"], plugin.VMTemplateContribution);

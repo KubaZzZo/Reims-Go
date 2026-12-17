@@ -29,6 +29,9 @@ interface Props {
   refreshSignal?: number
   viewLocation?: ViewContribution['location']
   vm?: string
+  vmState?: string
+  settingsRequest?: number
+  onPanelSaved?: () => void
   onOpenView?: (view: ViewContribution, vm?: string) => void
   onCloseView?: () => { closed: boolean }
   onNavigate?: (target: { page?: string; vm?: string }) => void
@@ -37,10 +40,22 @@ interface Props {
 
 /** Sandboxed plugin frame with identity-checked host RPC and local UI effects. */
 export const PluginPanelFrame: React.FC<Props> = ({
+  vmState, settingsRequest, onPanelSaved,
   locale, panel, assetToken, appearance, headless, maxHeight = 480, minWidth, refreshSignal = 0,
   viewLocation, vm, onOpenView, onCloseView, onNavigate, onMetadata,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const [contentHeight, setContentHeight] = useState<number>()
+  const savedRef = useRef(onPanelSaved)
+  savedRef.current = onPanelSaved
+  const inline = panel.slot === 'vm.card' && !!vm
+  const lastSettings = useRef(settingsRequest)
+  useEffect(() => {
+    if (inline && settingsRequest !== lastSettings.current) {
+      iframeRef.current?.contentWindow?.postMessage({ type: 'reims:settings' }, '*')
+      lastSettings.current = settingsRequest
+    }
+  }, [settingsRequest, inline])
   const wrapperRef = useRef<HTMLDivElement>(null)
   const localeRef = useRef<Locale>(locale)
   localeRef.current = locale
@@ -194,12 +209,13 @@ export const PluginPanelFrame: React.FC<Props> = ({
     win.postMessage({ type: 'reims:event', event: 'locale.changed', data: { locale, dir, messages } }, '*')
     win.postMessage({ type: 'reims:theme', appearance, locale, dir, tokens, messages }, '*')
     win.postMessage({ type: 'reims:i18n', locale, dir, messages }, '*')
+    if (inline) win.postMessage({ type: 'reims:vm', vm, state: vmState }, '*')
   }
 
   useEffect(() => {
     syncTheme()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appearance, locale])
+  }, [appearance, locale, inline, vm, vmState])
 
   useEffect(() => {
     if (!src) return
@@ -209,6 +225,14 @@ export const PluginPanelFrame: React.FC<Props> = ({
       const win = iframeRef.current?.contentWindow
       if (!win || e.source !== win || e.origin !== 'null') return
       const msg = e.data
+      if (inline && msg?.type === 'reims:height' && Number.isFinite(msg.height)) {
+        setContentHeight(Math.ceil(msg.height))
+        return
+      }
+      if (inline && msg?.type === 'reims:saved') {
+        savedRef.current?.()
+        return
+      }
       if (!msg || typeof msg !== 'object' || msg.type !== 'reims:rpc' || typeof msg.id !== 'string' || typeof msg.method !== 'string') return
       const rawParams = msg.params
       const params: Record<string, unknown> = rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams) ? rawParams : {}
@@ -259,7 +283,7 @@ export const PluginPanelFrame: React.FC<Props> = ({
       taskScope.close()
       window.removeEventListener('message', onMessage)
     }
-  }, [panel.pluginId, nonce, src])
+  }, [panel.pluginId, nonce, src, inline])
 
   if (failed || !src) {
     return (
@@ -289,7 +313,7 @@ export const PluginPanelFrame: React.FC<Props> = ({
         src={src}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
-        style={{ height: Math.max(120, Math.min(maxHeight, panel.height || 220)), minWidth }}
+        style={{ height: Math.max(120, Math.min(maxHeight, contentHeight ?? (panel.height || 220))), minWidth }}
         onLoad={syncTheme}
         onError={() => setFailed(true)}
       />

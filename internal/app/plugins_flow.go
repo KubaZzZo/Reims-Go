@@ -41,6 +41,7 @@ type PluginUIContributions struct {
 	SettingsPages  []plugin.SettingsPageContribution  `json:"settings_pages,omitempty"`
 	StatusItems    []plugin.StatusItemContribution    `json:"status_items,omitempty"`
 	Panels         []plugin.PanelContribution         `json:"panels,omitempty"`
+	VMPanelDrivers map[string][]string                `json:"vm_panel_drivers,omitempty"`
 	Views          []plugin.ViewContribution          `json:"views,omitempty"`
 	ImageSources   []plugin.ImageSourceContribution   `json:"image_sources,omitempty"`
 	VMTemplates    []plugin.VMTemplateContribution    `json:"vm_templates,omitempty"`
@@ -795,6 +796,21 @@ func (a *App) GetPluginUIContributions() PluginUIContributions {
 		out.RuntimeKinds = kr.List()
 	}
 	out.Drivers = desktopDriverSummaries(dr)
+	for i := range out.Panels {
+		panel := &out.Panels[i]
+		if panel.Slot != "vm.card" || !reg.PluginHasPermission(panel.PluginID, "vm:read") || !reg.PluginHasPermission(panel.PluginID, "ui:slot") {
+			continue
+		}
+		manifest, ok := reg.ManifestOf(panel.PluginID)
+		if !ok || manifest.Entry.PanelDir == "" {
+			continue
+		}
+		if out.VMPanelDrivers == nil {
+			out.VMPanelDrivers = make(map[string][]string)
+		}
+		out.VMPanelDrivers[panel.PluginID] = reg.DeclaredDriverIDs(panel.PluginID)
+		panel.Entry = strings.TrimSuffix(manifest.Entry.PanelDir, "/") + "/" + strings.TrimPrefix(panel.Entry, "/")
+	}
 	return out
 }
 

@@ -65,6 +65,8 @@ Sidecar 的控制台 Host API 只接受 VM 引用，不接受 QMP 套接字或 V
 
 自定义界面优先采用 JSON Schema 声明式设置（支持标记敏感项、全局或按虚拟机作用域及生效时机）；确需自绘界面的插件使用 `sandbox="allow-scripts"` 且禁联网的沙箱 `iframe`，通过消息桥请求通知、通用虚拟机列表、插件自有命令与多语种词包，所有本地 HTTP 服务均拒绝来自沙箱 `iframe` 或空来源的跨站请求。`settings.plugin` 槽位的面板与声明式设置一起显示在插件的设置弹窗中。`contributes.views` 可在侧栏、VM 标签页、全局设置页或对话框中挂载完整视图，视图随插件作用域注册和释放，停用后自动回退到对应内置页面。视图的 `when` 支持 `vmState==<状态>` 与 `theme==<light|dark>`，条件不满足时宿主隐藏入口和页面。`minWidth` 设置页面的最小宽度，空间不足时横向滚动。
 
+声明 `vm:read` 和 `ui:slot` 的驱动插件可以在 `vm.card` 注册沙箱面板，入口相对于 `entry.panelDir`。宿主仅在该插件声明的驱动详情页显示面板，以 `reims:vm` 发送带驱动前缀的虚拟机标识和状态。切换虚拟机会重新创建面板。面板通过 `reims:height` 报告内容高度，通过 `reims:saved` 通知宿主刷新详情，收到 `reims:settings` 时在当前页面展开设置。
+
 页面可通过 `ui.confirm` 请求确认框，通过 `ui.showForm` 打开声明式表单，通过 `ui.copy` 复制文本，通过 `ui.openExternal` 打开经宿主校验的 HTTPS 外链，并使用 `ui.setTitle`、`ui.setBadge` 更新当前视图元数据。`ui.openView` 仅打开本插件声明的视图，`ui.close` 关闭当前视图或顶层对话框，`ui.navigate` 进入内置宿主页面；这些操作不会关闭应用窗口。确认框使用 `ui:notify` 权限，其他界面动作使用 `ui:slot` 权限。
 
 `vm.get` 返回不含宿主路径的虚拟机详情。`settings.get` 与 `settings.set` 仅访问本插件清单声明的设置，校验类型、枚举、数值范围和 app/VM 作用域。访问 VM 级设置要求 `vm:read` 权限。秘密值读取时保持掩码，写入时沿用现有加密保存。`allow_ai_access` 记录用户对单台虚拟机的授权，只能由用户在宿主设置中修改。`storage.get`、`storage.set`、`storage.list` 与 `storage.delete` 提供按插件隔离且重启后保留的 JSON 键值存储，需要 `fs:plugin_data` 权限；存储键、单值与总大小均有上限，文件损坏时明确报错，不自动清空已有状态。
