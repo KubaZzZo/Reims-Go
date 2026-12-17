@@ -511,7 +511,7 @@ export const VMPage: React.FC<Props> = ({
         <div className="vm-hero-actions rg-p-vm-actions">
           {primary}
           {secondary}
-          {(
+          {panels.length === 0 && (
             <Tip label={suspended ? tr('suspendedSettingsHint') : tr('settings')} shortcut={suspended ? undefined : 'Ctrl+,'}>
               <span>
                 <Button icon={<Settings size={14} aria-hidden="true" />} disabled={(!detail && !vmInfo) || suspended || transitioning} onClick={onSettings}>{tr('settingsEllipsis')}</Button>
