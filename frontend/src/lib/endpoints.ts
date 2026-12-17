@@ -82,7 +82,7 @@ export function vmFeatures(vm?: { driver_id?: string; capabilities?: readonly st
     affinity: hasCap(caps, 'affinity') && !hosted,
     fullscreen: !hosted,
     screenshot: hasCap(caps, 'console') || (hasCap(caps, 'qmp') && !hosted),
-    sendText: hasCap(caps, 'console') || (hasCap(caps, 'qmp') && !hosted),
+    sendText: (vm?.driver_id !== 'community.driver.reims-linux' && hasCap(caps, 'console')) || (hasCap(caps, 'qmp') && !hosted),
     suspend: hasCap(caps, 'suspend'),
     window: !hosted || hasCap(caps, 'window'),
   }

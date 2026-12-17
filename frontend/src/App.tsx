@@ -42,8 +42,8 @@ import { BrandMark, ThemeDecorations, ThemeVisualsProvider } from './ui/themeVis
 import { api, DROP_NETWORK_VOLUMES_DENIED, events, WindowMinimise, WindowToggleMaximise, type ConfirmPrompt, type ConfirmResolvedEvent, type ElevationPrompt } from './wails'
 
 // Opened on demand, so each is its own chunk and stays out of the startup
-const DriverVMSettings = React.lazy(() => import('./components/DriverVMSettings').then((m) => ({ default: m.DriverVMSettings })))
 // bundle: first-run setup, and the Engine / Installers / Settings pages.
+const DriverVMSettings = lazy(() => import('./components/DriverVMSettings').then(m => ({ default: m.DriverVMSettings })))
 const Setup = lazy(() => import('./components/Setup').then((m) => ({ default: m.Setup })))
 const HostView = lazy(() => import('./components/HostView').then((m) => ({ default: m.HostView })))
 const ImagesPage = lazy(() => import('./components/ImagesPage').then((m) => ({ default: m.ImagesPage })))
@@ -1491,7 +1491,8 @@ export const App: React.FC = () => {
                   }}
                   onSettings={() => {
                     if (selectedVM && !isMacOSDriver(selectedVM.driver_id)) {
-                      api.GetVMInfo(selectedVM.driver_id ?? '', selectedVM.name).then(setDriverSettingsVM).catch((e) => fail(tr('failGeneric'), e))
+                      if (vmInfo?.driver_data?.settings) setDriverSettingsVM(vmInfo)
+                      else api.GetVMInfo(selectedVM.driver_id ?? '', selectedVM.name).then(setDriverSettingsVM).catch((e) => fail(tr('failGeneric'), e))
                     } else setShowSettings(true)
                   }}
                   onOpenAffinity={() => setAffinityTarget({ name: selectedVM.name, driverID: selectedVM.driver_id ?? '' })}
@@ -1711,7 +1712,7 @@ export const App: React.FC = () => {
           onToast={toasts.push}
         />
 
-        {driverSettingsVM && <Suspense fallback={null}><DriverVMSettings locale={locale} vm={driverSettingsVM} onClose={() => setDriverSettingsVM(undefined)} onError={fail} /></Suspense>}
+        {driverSettingsVM && <Suspense fallback={null}><DriverVMSettings host={state?.host} onSaved={() => void refresh(true)} locale={locale} vm={driverSettingsVM} onClose={() => setDriverSettingsVM(undefined)} onError={fail} /></Suspense>}
 
         {onlineRecoveryTarget && (
           <OnlineRecoveryDialog

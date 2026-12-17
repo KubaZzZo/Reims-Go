@@ -219,7 +219,7 @@ export function formatUptime(sec: number, locale: Locale): string {
   const h = Math.floor(sec / 3600)
   const m = Math.floor((sec % 3600) / 60)
   const s = sec % 60
-  if (h > 0) return t(locale, 'uptimeHoursMinutes', { h, m })
+  if (h > 0) return [t(locale, 'uptimeHoursMinutes', { h, m }), t(locale, 'uptimeSeconds', { s })].join(' ')
   if (m > 0) return t(locale, 'uptimeMinutesSeconds', { m, s })
   return t(locale, 'uptimeSeconds', { s })
 }

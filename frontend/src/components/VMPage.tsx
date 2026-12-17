@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { I18nKey, localeDir, locText, t } from '../i18n'
-import { formatUptime } from '../lib/format'
+import { VMUptime } from './vmPage/uptime'
 import {
   defaultEndpointAction,
   endpointKey,
@@ -162,6 +162,7 @@ export const VMPage: React.FC<Props> = ({
   const panels = !isMacOSDriver && !vmInfo?.driver_unavailable && pluginUI?.asset_token
     ? (pluginUI.panels ?? []).filter(p => p.slot === 'vm.card' && p.pluginId && pluginUI.vm_panel_drivers?.[p.pluginId]?.includes(driverID))
     : []
+  const usePanelSettings = panels.length > 0 && driverID !== 'community.driver.reims-linux'
   const [settingsRequest, setSettingsRequest] = useState(0)
   // Inline panels already summarize forwarded ports. Keep actionable endpoints and other transports.
   const visibleEndpoints = panels.length && !running
@@ -459,6 +460,7 @@ export const VMPage: React.FC<Props> = ({
           <span data-rg-slot="vm.preview.br" className="rg-preview-anchor br" />
         <VMScreen
           thumb={thumb}
+          unavailableLabel={tr('endpointNotReady')}
           art={guestArt
             ? <GuestArt family={guestFamily} shape="screen" className="vm-screen-art" />
             : <VersionArt shape="screen" className="vm-screen-art" major={macosMajor} name={shownName} />}
@@ -501,7 +503,7 @@ export const VMPage: React.FC<Props> = ({
         <div className={`vm-hero-pill${pillClass}`} role="status">
           <StatusShape kind={statusKind(state)} />
           <span>{tr(`state_${state}` as I18nKey)}</span>
-          {running && stats && stats.uptime_seconds > 0 && <span className="vm-hero-uptime">· {formatUptime(stats.uptime_seconds, locale)}</span>}
+          {running && stats && stats.uptime_seconds > 0 && <VMUptime key={vmKey + ':' + stats.pid} seconds={stats.uptime_seconds} locale={locale} />}
           {waitingForGuest && <span className="vm-hero-uptime" title={tr('guestWaitingTip')}>· {tr('guestWaiting')}</span>}
           {(phase === 'installer' || phase === 'recovery') && (
             <span className="badge rg-p-badge badge-warn">{tr(phase === 'installer' ? 'phaseInstaller' : 'phaseRecovery')}</span>
@@ -511,14 +513,14 @@ export const VMPage: React.FC<Props> = ({
         <div className="vm-hero-actions rg-p-vm-actions">
           {primary}
           {secondary}
-          {panels.length === 0 && (
+          {!usePanelSettings && (
             <Tip label={suspended ? tr('suspendedSettingsHint') : tr('settings')} shortcut={suspended ? undefined : 'Ctrl+,'}>
               <span>
                 <Button icon={<Settings size={14} aria-hidden="true" />} disabled={(!detail && !vmInfo) || suspended || transitioning} onClick={onSettings}>{tr('settingsEllipsis')}</Button>
               </span>
             </Tip>
           )}
-          {panels.length > 0 && (
+          {usePanelSettings && (
             <Button icon={<Settings size={14} aria-hidden="true" />} disabled={transitioning} onClick={() => {
               setSettingsRequest(value => value + 1)
               panelSection.current?.scrollIntoView({ block: 'nearest' })

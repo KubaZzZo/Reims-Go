@@ -383,7 +383,7 @@ h1, h2, h3, p { margin: 0; }
 .vm-hero-pill.is-broken {
   background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger-text);
 }
-.vm-hero-uptime { font-weight: var(--fw-regular); }
+.vm-hero-uptime { font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .vm-hero-actions {
   display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
   gap: 8px; margin-top: 6px;
@@ -1120,6 +1120,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 
 /* ── VM settings (ui/settings.tsx) ─────────────────────── */
 .dialog.settings-dialog { width: 900px; }
+.linux-settings .settings-split { height: min(480px, calc(100vh - 180px)); }
 .settings-split { display: flex; flex: 1; min-height: 0; max-height: min(600px, calc(100vh - 180px)); }
 .settings-nav {
   width: 204px; flex-shrink: 0; padding: 10px 8px;
@@ -1419,6 +1420,10 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .guest-art[data-guest-family="linux"] { background: linear-gradient(145deg, #f2a93b 0%, #c4651b 100%); }
 .guest-art[data-guest-family="windows"] { background: linear-gradient(145deg, #3aa0ff 0%, #1f5fd0 100%); }
 .guest-art[data-guest-family="android"] { background: linear-gradient(145deg, #4cd08a 0%, #1f8f5a 100%); }
+.vm-screen-unavailable {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: rgba(20, 21, 26, 0.85); color: #fff; font-size: var(--fs-12);
+}
 .vm-screen-live {
   position: absolute; top: 8px; right: 8px; z-index: 2;
   width: 8px; height: 8px; border-radius: 50%;
