@@ -136,6 +136,9 @@ func (a *App) injectTextIntoVMForDriver(driverID, name, knownDir, text string, f
 			return 0, fmt.Errorf("%s is not running", name)
 		}
 		route, err := a.resolveConsoleRoute(vm)
+		if err == nil {
+			err = route.requireInput()
+		}
 		if err != nil {
 			return 0, fmt.Errorf("typing is not available for %s: %w", name, err)
 		}

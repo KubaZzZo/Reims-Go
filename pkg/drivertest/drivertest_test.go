@@ -296,7 +296,7 @@ func TestHelperSidecar(t *testing.T) {
 	}
 	driverID := "test.driver." + mode
 	srv := pluginsdk.New()
-	hosted := mode == "hosted" || mode == "hosted-console"
+	hosted := mode == "hosted" || mode == "hosted-console" || mode == "hosted-screenshot"
 	e := newFakeEngine(driverID, hosted)
 	if hosted {
 		e.onChange = func(vm VMInfo) {
@@ -426,6 +426,7 @@ func TestRunSidecarAgainstHelperDrivers(t *testing.T) {
 		{"hosted", []string{CapHosted, CapSnapshot, CapCowClone, CapResize}, false},
 		{"process", []string{CapSnapshot}, false},
 		{"hosted-console", []string{CapHosted, CapConsole}, true},
+		{"hosted-screenshot", []string{CapHosted, CapConsoleScreenshot}, true},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			RunSidecar(t, SidecarConfig{

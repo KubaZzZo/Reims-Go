@@ -26,9 +26,13 @@ type consoleTestApp struct {
 
 // newConsoleTestApp wires one hosted VM whose driver serves its own console.
 func newConsoleTestApp(t *testing.T) *consoleTestApp {
+	return newConsoleTestMode(t, "hosted-console", "test.driver.console")
+}
+
+func newConsoleTestMode(t *testing.T, mode, id string) *consoleTestApp {
 	t.Helper()
 	h := fakedriver.NewHarness(t)
-	drv := h.Add("hosted-console", "test.fake.console", "test.driver.console")
+	drv := h.Add(mode, "test.fake.console", id)
 	ctx := context.Background()
 	if err := drv.Create(ctx, driver.CreateRequest{DriverID: drv.ID(), Name: "dev"}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
@@ -86,6 +90,41 @@ func TestDriverConsoleRouteIsChosenForAConsoleDriver(t *testing.T) {
 	vm.Capabilities = []string{driver.CapHosted}
 	if _, err := ct.app.resolveConsoleRoute(vm); err == nil {
 		t.Fatal("a VM without the console capability got a console route")
+	}
+}
+
+func TestDriverConsoleScreenshotOnly(t *testing.T) {
+	for _, tc := range []struct{ mode, id string }{
+		{"hosted-screenshot", "test.driver.preview"},
+		{"hosted-console", "community.driver.reims-linux"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			ct := newConsoleTestMode(t, tc.mode, tc.id)
+			a := ct.app
+			thumb, err := a.GetVMThumbnail(tc.id, "dev")
+			if err != nil || !thumb.Live || thumb.DataURL == "" {
+				t.Fatalf("thumbnail missing: %v", err)
+			}
+			vm, err := a.resolveVMInfo(tc.id, "dev")
+			if err != nil {
+				t.Fatal(err)
+			}
+			route, err := a.resolveConsoleRoute(vm)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, typeErr := a.TypeText(tc.id, "dev", "hello")
+			for _, err := range []error{typeErr, a.consoleKey(t.Context(), route, "enter", nil),
+				a.consolePointer(t.Context(), route, driver.ConsolePointerRequest{Action: "click", Button: "left"}),
+				a.consoleRelease(t.Context(), route, nil, []string{"left"})} {
+				if err == nil || !strings.Contains(err.Error(), "screenshots only") {
+					t.Fatalf("input rejection: %v", err)
+				}
+			}
+			if log, _ := os.ReadFile(filepath.Join(ct.vmRoot, fakedriver.ConsoleLogName)); len(log) > 0 {
+				t.Fatalf("input reached the sidecar: %s", log)
+			}
+		})
 	}
 }
 

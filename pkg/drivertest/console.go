@@ -12,6 +12,9 @@ import (
 // CapConsole is the capability of drivers that serve their own console.
 const CapConsole = "console"
 
+// CapConsoleScreenshot allows screenshots without granting any input methods.
+const CapConsoleScreenshot = "console_screenshot"
+
 // ConsolePointerRequest is one pointer action of the console contract.
 type ConsolePointerRequest struct {
 	Action string
@@ -45,7 +48,7 @@ func runConsole(t *testing.T, cfg *Config, cd ConsoleSuiteDriver) {
 	}
 	waitState(t, d, name, "running", cfg.Settle)
 	path := filepath.Join(t.TempDir(), "frame.png")
-	if !declared {
+	if !declared && !has(d.Capabilities(), CapConsoleScreenshot) {
 		if err := cd.ConsoleScreenshot(ctx, name, path); err == nil {
 			t.Error("a console frame was served without the console capability")
 		}
@@ -68,6 +71,18 @@ func runConsole(t *testing.T, cfg *Config, cd ConsoleSuiteDriver) {
 	}
 	if b := img.Bounds(); b.Dx() < 1 || b.Dy() < 1 {
 		t.Errorf("the frame is %dx%d", b.Dx(), b.Dy())
+	}
+	if !declared {
+		if err := cd.ConsoleKey(ctx, name, "a", nil); err == nil {
+			t.Error("screenshot-only console accepted a key")
+		}
+		if err := cd.ConsolePointer(ctx, name, ConsolePointerRequest{Action: "click", Button: "left"}); err == nil {
+			t.Error("screenshot-only console accepted a click")
+		}
+		if _, err := cd.ConsoleType(ctx, name, "hello"); err == nil {
+			t.Error("screenshot-only console accepted text")
+		}
+		return
 	}
 	if err := cd.ConsolePointer(ctx, name, ConsolePointerRequest{Action: "click", Button: "left"}); err != nil {
 		t.Errorf("ConsolePointer click: %v", err)

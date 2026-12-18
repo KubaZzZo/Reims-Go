@@ -53,10 +53,12 @@ type engine struct {
 	vms      map[string]*vm
 }
 
-func (e *engine) hosted() bool { return e.mode == "hosted" || e.mode == "hosted-console" }
+func (e *engine) hosted() bool { return e.mode == "hosted" || e.consoleServed() }
 
 // consoleServed is true for the mode whose driver serves its own console.
-func (e *engine) consoleServed() bool { return e.mode == "hosted-console" }
+func (e *engine) consoleServed() bool {
+	return e.mode == "hosted-console" || e.mode == "hosted-screenshot"
+}
 
 func (e *engine) ref(name string) pluginsdk.VMRef {
 	return pluginsdk.VMRef{DriverID: e.driverID, Name: name}
@@ -317,6 +319,9 @@ func (e *engine) resize(name string) (drivertest.DiskResizeResult, error) {
 
 // Capabilities lists what the fake driver of a mode declares in its manifest.
 func Capabilities(mode string) []string {
+	if mode == "hosted-screenshot" {
+		return []string{"hosted", "console_screenshot"}
+	}
 	if mode == "hosted-console" {
 		return []string{"hosted", "console", "snapshot", "cow_clone", "resize"}
 	}

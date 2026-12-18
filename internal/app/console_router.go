@@ -19,9 +19,17 @@ const (
 // consoleRoute says how the host reaches one VM's screen and input: through
 // its own QMP console, or through the console its driver serves.
 type consoleRoute struct {
-	kind    string
-	vm      driver.VMInfo
-	console driver.ConsoleDriver // set for consoleRouteDriver
+	kind     string
+	vm       driver.VMInfo
+	console  driver.ConsoleDriver // set for consoleRouteDriver
+	readOnly bool
+}
+
+func (r consoleRoute) requireInput() error {
+	if r.readOnly {
+		return fmt.Errorf("computer_use_unsupported: driver %q supports screenshots only", r.vm.DriverID)
+	}
+	return nil
 }
 
 // driverFor returns the registered driver that owns vm, or nil.
@@ -43,12 +51,12 @@ func (a *App) driverFor(vm driver.VMInfo) driver.Driver {
 	return drv
 }
 
-// resolveConsoleRoute picks the console of vm. A driver that declares
-// `consoleEndpoint: "driver"` and the `console` capability serves its own;
-// every other VM needs a QMP console, which a hosted VM does not have.
+// resolveConsoleRoute picks a console for capture. Input requires a full console.
 func (a *App) resolveConsoleRoute(vm driver.VMInfo) (consoleRoute, error) {
-	if cd, ok := driver.DriverServesConsole(a.driverFor(vm)); ok && driver.HasCapability(vm.Capabilities, driver.CapConsole) {
-		return consoleRoute{kind: consoleRouteDriver, vm: vm, console: cd}, nil
+	drv := a.driverFor(vm)
+	if cd, ok := driver.DriverServesConsole(drv); ok && driver.SupportsScreenshot(vm.Capabilities) {
+		readOnly := !driver.SupportsConsoleInput(drv.ID(), drv.Capabilities()) || !driver.SupportsConsoleInput(vm.DriverID, vm.Capabilities)
+		return consoleRoute{kind: consoleRouteDriver, vm: vm, console: cd, readOnly: readOnly}, nil
 	}
 	if !driver.IsHosted(vm.Capabilities) && driver.SupportsCapability(vm.Capabilities, driver.CapQMP) {
 		return consoleRoute{kind: consoleRouteQMP, vm: vm}, nil
@@ -141,6 +149,9 @@ func (a *App) consoleCaptureWithMode(ctx context.Context, route consoleRoute, ma
 
 // consolePointer runs one pointer action on the VM's console.
 func (a *App) consolePointer(ctx context.Context, route consoleRoute, req driver.ConsolePointerRequest) error {
+	if err := route.requireInput(); err != nil {
+		return err
+	}
 	if route.kind == consoleRouteDriver {
 		return route.console.ConsolePointer(ctx, route.vm.Name, req)
 	}
@@ -191,6 +202,9 @@ func (a *App) consoleKeyState(ctx context.Context, route consoleRoute, key strin
 
 // consoleRelease lifts held keys and pointer buttons on the VM's console.
 func (a *App) consoleRelease(ctx context.Context, route consoleRoute, keys, buttons []string) error {
+	if err := route.requireInput(); err != nil {
+		return err
+	}
 	buttons, err := normalizeReleaseButtons(buttons)
 	if err != nil {
 		return err
@@ -238,6 +252,9 @@ func normalizeReleaseButtons(buttons []string) ([]string, error) {
 
 // consoleKey presses one key on the VM's console.
 func (a *App) consoleKey(ctx context.Context, route consoleRoute, key string, modifiers []string) error {
+	if err := route.requireInput(); err != nil {
+		return err
+	}
 	if route.kind == consoleRouteDriver {
 		return route.console.ConsoleKey(ctx, route.vm.Name, driver.ConsoleKeyRequest{Key: key, Modifiers: modifiers})
 	}

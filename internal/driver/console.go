@@ -67,9 +67,7 @@ type ConsoleKeyRequest struct {
 	Modifiers []string `json:"modifiers,omitempty"`
 }
 
-// ConsoleDriver is implemented by drivers that serve their own console. The
-// host only calls it when the driver declares `consoleEndpoint: "driver"` and
-// the `console` capability.
+// ConsoleDriver serves a full console or only screenshots, as advertised.
 type ConsoleDriver interface {
 	ConsoleScreenshot(ctx context.Context, name string, req ConsoleScreenshotRequest) (ConsoleScreenshotResult, error)
 	ConsolePointer(ctx context.Context, name string, req ConsolePointerRequest) error
@@ -77,31 +75,42 @@ type ConsoleDriver interface {
 	ConsoleType(ctx context.Context, name, text string) (int, error)
 }
 
-// DriverServesConsole reports whether d serves its own console: it declares
-// the driver console endpoint and the `console` capability and implements
-// ConsoleDriver.
+func SupportsScreenshot(caps []string) bool {
+	return HasCapability(caps, CapConsole) || HasCapability(caps, CapConsoleScreenshot)
+}
+
+// The first Linux preview release advertised a full console but implemented
+// only screenshots. Keep those installed versions usable without sending input.
+func SupportsConsoleInput(id string, caps []string) bool {
+	return id != "community.driver.reims-linux" && HasCapability(caps, CapConsole)
+}
+
+// DriverServesConsole reports whether the driver serves at least screenshots.
 func DriverServesConsole(d Driver) (ConsoleDriver, bool) {
 	if d == nil {
 		return nil, false
 	}
 	md, ok := d.(DriverMetadata)
-	if !ok || md.ConsoleEndpoint() != ConsoleEndpointDriver || !HasCapability(d.Capabilities(), CapConsole) {
+	if !ok || md.ConsoleEndpoint() != ConsoleEndpointDriver || !SupportsScreenshot(d.Capabilities()) {
 		return nil, false
 	}
 	cd, ok := d.(ConsoleDriver)
 	return cd, ok
 }
 
-func (d *SidecarDriver) requireConsole() error {
-	if d.ConsoleEndpoint() != ConsoleEndpointDriver || !HasCapability(d.contrib.Capabilities, CapConsole) {
+func (d *SidecarDriver) requireConsole(input bool) error {
+	if d.ConsoleEndpoint() != ConsoleEndpointDriver || !SupportsScreenshot(d.contrib.Capabilities) {
 		return fmt.Errorf("driver %q does not serve its own console", d.contrib.ID)
+	}
+	if input && !SupportsConsoleInput(d.ID(), d.contrib.Capabilities) {
+		return fmt.Errorf("computer_use_unsupported: driver %q supports screenshots only", d.ID())
 	}
 	return nil
 }
 
 // ConsoleScreenshot implements ConsoleDriver through `driver/console.screenshot`.
 func (d *SidecarDriver) ConsoleScreenshot(ctx context.Context, name string, req ConsoleScreenshotRequest) (ConsoleScreenshotResult, error) {
-	if err := d.requireConsole(); err != nil {
+	if err := d.requireConsole(false); err != nil {
 		return ConsoleScreenshotResult{}, err
 	}
 	var res ConsoleScreenshotResult
@@ -113,7 +122,7 @@ func (d *SidecarDriver) ConsoleScreenshot(ctx context.Context, name string, req 
 
 // ConsolePointer implements ConsoleDriver through `driver/console.pointer`.
 func (d *SidecarDriver) ConsolePointer(ctx context.Context, name string, req ConsolePointerRequest) error {
-	if err := d.requireConsole(); err != nil {
+	if err := d.requireConsole(true); err != nil {
 		return err
 	}
 	return d.sup.Call(ctx, "driver/console.pointer", map[string]any{
@@ -125,7 +134,7 @@ func (d *SidecarDriver) ConsolePointer(ctx context.Context, name string, req Con
 
 // ConsoleKey implements ConsoleDriver through `driver/console.key`.
 func (d *SidecarDriver) ConsoleKey(ctx context.Context, name string, req ConsoleKeyRequest) error {
-	if err := d.requireConsole(); err != nil {
+	if err := d.requireConsole(true); err != nil {
 		return err
 	}
 	return d.sup.Call(ctx, "driver/console.key", map[string]any{"name": name, "ref": d.ref(name), "key": req.Key, "modifiers": req.Modifiers}, nil)
@@ -133,7 +142,7 @@ func (d *SidecarDriver) ConsoleKey(ctx context.Context, name string, req Console
 
 // ConsoleType implements ConsoleDriver through `driver/console.type`.
 func (d *SidecarDriver) ConsoleType(ctx context.Context, name, text string) (int, error) {
-	if err := d.requireConsole(); err != nil {
+	if err := d.requireConsole(true); err != nil {
 		return 0, err
 	}
 	var resp struct {
