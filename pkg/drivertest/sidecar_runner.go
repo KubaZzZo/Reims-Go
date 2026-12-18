@@ -580,7 +580,7 @@ func (p phaseSuite) Phase(_ context.Context, name string) (string, error) {
 type consoleSuite struct{ s *sidecarSuite }
 
 func (c consoleSuite) ConsoleScreenshot(_ context.Context, name, path string) error {
-	if !c.s.declared(CapConsole) {
+	if !c.s.declared(CapConsole) && !c.s.declared(CapConsoleScreenshot) {
 		return errors.New("console is not declared")
 	}
 	return c.s.call("driver/console.screenshot", map[string]any{"name": name, "ref": c.s.ref(name), "path": path}, nil)

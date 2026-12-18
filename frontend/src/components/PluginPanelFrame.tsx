@@ -30,7 +30,8 @@ interface Props {
   viewLocation?: ViewContribution['location']
   vm?: string
   vmState?: string
-  settingsRequest?: number
+  registerSettings?: (open: () => boolean) => () => void
+  settingsChanged?: { vm: string }
   onPanelSaved?: () => void
   onOpenView?: (view: ViewContribution, vm?: string) => void
   onCloseView?: () => { closed: boolean }
@@ -40,7 +41,7 @@ interface Props {
 
 /** Sandboxed plugin frame with identity-checked host RPC and local UI effects. */
 export const PluginPanelFrame: React.FC<Props> = ({
-  vmState, settingsRequest, onPanelSaved,
+  vmState, registerSettings, settingsChanged, onPanelSaved,
   locale, panel, assetToken, appearance, headless, maxHeight = 480, minWidth, refreshSignal = 0,
   viewLocation, vm, onOpenView, onCloseView, onNavigate, onMetadata,
 }) => {
@@ -49,13 +50,16 @@ export const PluginPanelFrame: React.FC<Props> = ({
   const savedRef = useRef(onPanelSaved)
   savedRef.current = onPanelSaved
   const inline = panel.slot === 'vm.card' && !!vm
-  const lastSettings = useRef(settingsRequest)
   useEffect(() => {
-    if (inline && settingsRequest !== lastSettings.current) {
-      iframeRef.current?.contentWindow?.postMessage({ type: 'reims:settings' }, '*')
-      lastSettings.current = settingsRequest
+    if (inline && settingsChanged) {
+      iframeRef.current?.contentWindow?.postMessage({ type: 'reims:settings-changed' }, '*')
     }
-  }, [settingsRequest, inline])
+  }, [inline, settingsChanged])
+  const unregisterSettings = useRef<(() => void) | undefined>(undefined)
+  const resetSettings = () => {
+    unregisterSettings.current?.()
+    unregisterSettings.current = undefined
+  }
   const wrapperRef = useRef<HTMLDivElement>(null)
   const localeRef = useRef<Locale>(locale)
   localeRef.current = locale
@@ -225,6 +229,16 @@ export const PluginPanelFrame: React.FC<Props> = ({
       const win = iframeRef.current?.contentWindow
       if (!win || e.source !== win || e.origin !== 'null') return
       const msg = e.data
+      if (inline && msg?.type === 'reims:settings-ready' && registerSettings) {
+        unregisterSettings.current ??= registerSettings(() => {
+          const frame = iframeRef.current
+          if (!frame || frame.contentWindow !== win) return false
+          win.postMessage({ type: 'reims:settings' }, '*')
+          frame.scrollIntoView({ block: 'nearest' })
+          return true
+        })
+        return
+      }
       if (inline && msg?.type === 'reims:height' && Number.isFinite(msg.height)) {
         setContentHeight(Math.ceil(msg.height))
         return
@@ -280,10 +294,11 @@ export const PluginPanelFrame: React.FC<Props> = ({
     window.addEventListener('message', onMessage)
     return () => {
       cancelled = true
+      resetSettings()
       taskScope.close()
       window.removeEventListener('message', onMessage)
     }
-  }, [panel.pluginId, nonce, src, inline])
+  }, [panel.pluginId, nonce, src, inline, registerSettings])
 
   if (failed || !src) {
     return (
@@ -314,8 +329,8 @@ export const PluginPanelFrame: React.FC<Props> = ({
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         style={{ height: Math.max(120, Math.min(maxHeight, contentHeight ?? (panel.height || 220))), minWidth }}
-        onLoad={syncTheme}
-        onError={() => setFailed(true)}
+        onLoad={() => { resetSettings(); syncTheme() }}
+        onError={() => { resetSettings(); setFailed(true) }}
       />
       {confirmRequest && (
         <ConfirmDialog

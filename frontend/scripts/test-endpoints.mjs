@@ -131,6 +131,14 @@ test('a hosted native window takes priority over ready endpoints', () => {
   assert.equal(lib.primaryVMAccess(endpointOnly, [ep('ssh', false)]), undefined)
 })
 
+test('a screenshot-only driver and legacy Linux previews never offer typing', () => {
+  for (const [driver_id,cap] of [['test.preview','console_screenshot'], ['community.driver.reims-linux','console']]) {
+    const features = lib.vmFeatures({driver_id, capabilities:[cap]})
+    assert.equal(features.screenshot,true)
+    assert.equal(features.sendText,false)
+  }
+})
+
 test('a hosted VM offers screenshots and typing only when its driver serves a console', () => {
   const withConsole = lib.vmFeatures({ driver_id: 'acme.wsl', capabilities: ['hosted', 'console'] })
   assert.equal(withConsole.screenshot, true)

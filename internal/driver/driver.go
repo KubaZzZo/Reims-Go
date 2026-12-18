@@ -43,13 +43,14 @@ const (
 
 	// CapHosted marks VMs the driver runs itself: the host does not spawn,
 	// watch, pin or window-manage a process for them.
-	CapHosted     = "hosted"
-	CapWindow     = "window" // a hosted driver can bring its own viewer forward
-	CapConsole    = "console"
-	CapTPM        = "tpm"
-	CapRDP        = "rdp"
-	CapADB        = "adb"
-	CapUnattended = "unattended"
+	CapHosted            = "hosted"
+	CapWindow            = "window" // a hosted driver can bring its own viewer forward
+	CapConsole           = "console"
+	CapConsoleScreenshot = "console_screenshot"
+	CapTPM               = "tpm"
+	CapRDP               = "rdp"
+	CapADB               = "adb"
+	CapUnattended        = "unattended"
 )
 
 // HasCapability reports whether caps contains capability.

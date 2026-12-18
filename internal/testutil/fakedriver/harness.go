@@ -73,7 +73,7 @@ func (h *Harness) AddWithPermissions(mode, pluginID, driverID string, extra ...s
 		ID: driverID, Name: plugin.LocalizedText{EnUS: driverID}, RuntimeKind: "external",
 		Capabilities: Capabilities(mode), PluginID: pluginID,
 	}
-	if mode == "hosted-console" {
+	if mode == "hosted-console" || mode == "hosted-screenshot" {
 		contrib.ConsoleEndpoint = "driver"
 	}
 	var drv driver.Driver

@@ -1,5 +1,20 @@
 import type { SettingsSchema, ViewContribution } from '../types'
 
+// Only a loaded frame that explicitly opted in may replace the host form.
+export function createPanelSettings() {
+  const handlers = new Set<() => boolean>()
+  return {
+    register(open: () => boolean) {
+      handlers.add(open)
+      return () => { handlers.delete(open) }
+    },
+    open(fallback: () => void) {
+      for (const open of handlers) if (open()) return
+      fallback()
+    },
+  }
+}
+
 export interface PluginConfirmRequest {
   title?: string
   message: string

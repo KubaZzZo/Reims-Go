@@ -25,6 +25,7 @@ import {
   Upload,
 } from 'lucide-react'
 import React, { useEffect, useId, useRef, useState } from 'react'
+import { createPanelSettings } from '../lib/pluginViewActions'
 import { I18nKey, localeDir, locText, t } from '../i18n'
 import { VMUptime } from './vmPage/uptime'
 import {
@@ -63,6 +64,7 @@ interface Props {
   locale: Locale
   appearance?: 'light' | 'dark'
   onPanelSaved?: () => void
+  savedSettings?: { vm: string }
   /** The VM's identifier (folder, CLI, reims-ctl). */
   name: string
   driverID: string
@@ -146,7 +148,7 @@ function ShutdownButton({ locale, busyAction, onAction }: Pick<Props, 'locale' |
 }
 
 export const VMPage: React.FC<Props> = ({
-  appearance = 'light', onPanelSaved,
+  appearance = 'light', onPanelSaved, savedSettings,
   locale, name, driverID, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, currentAgentVersion, guideActive, installGuideEnabled, detail, vmInfo, host, pending, busyAction, exportingDiagnostics = false, onAction, onPluginCommand, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI, fullscreenHotkey, agentSession, provisionReady, autoInstallers, onStopAgentSession, onPauseAgentSession, onResumeAgentSession,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
@@ -162,13 +164,11 @@ export const VMPage: React.FC<Props> = ({
   const panels = !isMacOSDriver && !vmInfo?.driver_unavailable && pluginUI?.asset_token
     ? (pluginUI.panels ?? []).filter(p => p.slot === 'vm.card' && p.pluginId && pluginUI.vm_panel_drivers?.[p.pluginId]?.includes(driverID))
     : []
-  const usePanelSettings = panels.length > 0 && driverID !== 'community.driver.reims-linux'
-  const [settingsRequest, setSettingsRequest] = useState(0)
+  const panelSettings = React.useMemo(createPanelSettings, [vmKey])
   // Inline panels already summarize forwarded ports. Keep actionable endpoints and other transports.
   const visibleEndpoints = panels.length && !running
     ? vmInfo?.endpoints?.filter(ep => ep.ready || (ep.kind !== 'ssh' && ep.kind !== 'tcp'))
     : vmInfo?.endpoints
-  const panelSection = useRef<HTMLElement>(null)
   const toolbarMenus = (pluginUI?.menus ?? []).filter(({ slot, when }) => {
     if (slot !== 'vm.toolbar') return false
     switch (when) {
@@ -513,19 +513,12 @@ export const VMPage: React.FC<Props> = ({
         <div className="vm-hero-actions rg-p-vm-actions">
           {primary}
           {secondary}
-          {!usePanelSettings && (
-            <Tip label={suspended ? tr('suspendedSettingsHint') : tr('settings')} shortcut={suspended ? undefined : 'Ctrl+,'}>
-              <span>
-                <Button icon={<Settings size={14} aria-hidden="true" />} disabled={(!detail && !vmInfo) || suspended || transitioning} onClick={onSettings}>{tr('settingsEllipsis')}</Button>
-              </span>
-            </Tip>
-          )}
-          {usePanelSettings && (
-            <Button icon={<Settings size={14} aria-hidden="true" />} disabled={transitioning} onClick={() => {
-              setSettingsRequest(value => value + 1)
-              panelSection.current?.scrollIntoView({ block: 'nearest' })
-            }}>{tr('settingsEllipsis')}</Button>
-          )}
+          <Tip label={suspended ? tr('suspendedSettingsHint') : tr('settings')} shortcut={suspended ? undefined : 'Ctrl+,'}>
+            <span>
+              <Button icon={<Settings size={14} aria-hidden="true" />} disabled={(!detail && !vmInfo) || suspended || transitioning}
+                onClick={() => panelSettings.open(onSettings)}>{tr('settingsEllipsis')}</Button>
+            </span>
+          </Tip>
           {menu}
           <span className="rg-slot-anchor" data-rg-slot="vm.toolbar" />
         </div>
@@ -629,13 +622,14 @@ export const VMPage: React.FC<Props> = ({
       )}
 
       {panels.length > 0 && (
-        <section className="section" ref={panelSection} aria-labelledby="driver-conn-title">
+        <section className="section" aria-labelledby="driver-conn-title">
           <h2 className="section-title" id="driver-conn-title">{tr('connGroup')}</h2>
           <React.Suspense fallback={null}>
             {panels.map(panel => (
               <PluginPanelFrame key={[vmKey, panel.pluginId, panel.id].join(':')} locale={locale} appearance={appearance}
                 panel={panel} assetToken={pluginUI!.asset_token!} headless maxHeight={1400}
-                vm={vmKey} vmState={state} settingsRequest={settingsRequest} onPanelSaved={onPanelSaved} />
+                vm={vmKey} vmState={state} registerSettings={panelSettings.register} onPanelSaved={onPanelSaved}
+                settingsChanged={savedSettings?.vm === vmKey ? savedSettings : undefined} />
             ))}
           </React.Suspense>
         </section>

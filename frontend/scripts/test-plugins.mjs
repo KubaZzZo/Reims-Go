@@ -10,7 +10,21 @@ const appCSSPath = path.resolve(__dirname, '../src/styles/app.css')
 
 const { hasVisibleDialog, isDialogElementVisible } = await loadTestModule(`export * from './lib/dialogState'`)
 const { resolvePluginApprovalNotice } = await loadTestModule(`export { resolvePluginApprovalNotice } from './components/PluginParts'`)
-const { createPluginTaskScope, initialFormValues, invokePluginViewAction, missingFormFields } = await loadTestModule(`export * from './lib/pluginViewActions'`)
+const { createPanelSettings, createPluginTaskScope, initialFormValues, invokePluginViewAction, missingFormFields } = await loadTestModule(`export * from './lib/pluginViewActions'`)
+
+test('VM settings use the host form until a live panel opts in and after it unloads', () => {
+  const settings = createPanelSettings()
+  const calls = []
+  const host = () => calls.push('host')
+  settings.open(host)
+  const unregister = settings.register(() => { calls.push('panel'); return true })
+  settings.open(host)
+  unregister()
+  settings.open(host)
+  settings.register(() => false)
+  settings.open(host)
+  assert.deepEqual(calls, ['host', 'panel', 'host', 'host'])
+})
 const { openPluginView, closePluginView, emptyPluginViewState, matchViewCondition, prunePluginViews } = await loadTestModule(`export * from './lib/pluginViewRouter'`)
 const { publishPluginHostEvent, subscribePluginHostEvents } = await loadTestModule(`export * from './lib/pluginViewEvents'`)
 const { buildSafePluginAssetURL } = await loadTestModule(`export * from './lib/pluginAssets'`)

@@ -65,7 +65,9 @@ Sidecar 的控制台 Host API 只接受 VM 引用，不接受 QMP 套接字或 V
 
 自定义界面优先采用 JSON Schema 声明式设置（支持标记敏感项、全局或按虚拟机作用域及生效时机）；确需自绘界面的插件使用 `sandbox="allow-scripts"` 且禁联网的沙箱 `iframe`，通过消息桥请求通知、通用虚拟机列表、插件自有命令与多语种词包，所有本地 HTTP 服务均拒绝来自沙箱 `iframe` 或空来源的跨站请求。`settings.plugin` 槽位的面板与声明式设置一起显示在插件的设置弹窗中。`contributes.views` 可在侧栏、VM 标签页、全局设置页或对话框中挂载完整视图，视图随插件作用域注册和释放，停用后自动回退到对应内置页面。视图的 `when` 支持 `vmState==<状态>` 与 `theme==<light|dark>`，条件不满足时宿主隐藏入口和页面。`minWidth` 设置页面的最小宽度，空间不足时横向滚动。
 
-声明 `vm:read` 和 `ui:slot` 的驱动插件可以在 `vm.card` 注册沙箱面板，入口相对于 `entry.panelDir`。宿主仅在该插件声明的驱动详情页显示面板，以 `reims:vm` 发送带驱动前缀的虚拟机标识和状态。切换虚拟机会重新创建面板。面板通过 `reims:height` 报告内容高度，通过 `reims:saved` 通知宿主刷新详情，收到 `reims:settings` 时在当前页面展开设置。
+声明 `vm:read` 和 `ui:slot` 的驱动插件可以在 `vm.card` 注册沙箱面板，入口相对于 `entry.panelDir`。宿主仅在该插件声明的驱动详情页显示面板，以 `reims:vm` 发送带驱动前缀的虚拟机标识和状态。切换虚拟机会重新创建面板。面板通过 `reims:height` 报告内容高度，通过 `reims:saved` 通知宿主刷新详情。宿主表单保存后发送 `reims:settings-changed`，面板应重新读取配置并保留用户正在编辑的字段。
+
+详情页默认使用宿主设置表单。接管设置入口的面板在加载完成并收到 `reims:vm` 后发送 `reims:settings-ready`，收到 `reims:settings` 时展开设置。宿主只通知首个就绪面板。面板重新加载时须重新声明就绪。
 
 页面可通过 `ui.confirm` 请求确认框，通过 `ui.showForm` 打开声明式表单，通过 `ui.copy` 复制文本，通过 `ui.openExternal` 打开经宿主校验的 HTTPS 外链，并使用 `ui.setTitle`、`ui.setBadge` 更新当前视图元数据。`ui.openView` 仅打开本插件声明的视图，`ui.close` 关闭当前视图或顶层对话框，`ui.navigate` 进入内置宿主页面；这些操作不会关闭应用窗口。确认框使用 `ui:notify` 权限，其他界面动作使用 `ui:slot` 权限。
 
@@ -94,7 +96,7 @@ Sidecar 的控制台 Host API 只接受 VM 引用，不接受 QMP 套接字或 V
 
 Sidecar 可通过宿主接口请求为指定虚拟机拉起进程，宿主以「驱动标识加实例名」记录归属，并把进程放入该虚拟机专属的作业对象。托管型驱动用状态上报接口推送生命周期状态、就绪状态、阶段、客体系统与访问入口。宿主只接受驱动对自己名下虚拟机的上报，并校验入口字段，不合规的上报被整体拒绝。
 
-客体驱动可在清单中将 `consoleEndpoint` 设为 `driver`，并通过 `driver/console.screenshot`、`driver/console.pointer`、`driver/console.key` 与 `driver/console.type` 提供控制台能力。宿主统一控制台路由按驱动声明和虚拟机能力决定走 QMP 代理或驱动控制台，使缩略图、截屏、键入与代理控制共用同一套入口。
+客体驱动可在清单中将 `consoleEndpoint` 设为 `driver`。完整控制台声明 `console`，实现 `driver/console.screenshot`、`driver/console.pointer`、`driver/console.key` 与 `driver/console.type`。仅提供截图时声明 `console_screenshot`，只需实现 `driver/console.screenshot`。驱动清单和虚拟机都支持完整控制台时宿主才向驱动派发输入。旧版 Reims-Linux 的 `console` 声明按仅截图处理。
 
 客体驱动可通过 `host/secret.materialize` 委托宿主把受 Windows DPAPI 保护的敏感设置按模板（支持原样、XML 转义与 Base64 UTF-16LE）写入虚拟机目录内的新文件，文件权限沿用该目录。插件本身不接触明文，审计日志只记录设置名与字节长度；宿主持久化记录已物化路径，在插件调用 `host/secret.discard` 或用户删除虚拟机时先覆写清零再删除文件。
 

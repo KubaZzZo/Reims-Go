@@ -122,6 +122,7 @@ export const App: React.FC = () => {
   const [pendingCreates, setPendingCreates] = useState<string[]>([])
   const [showSettings, setShowSettings] = useState(false)
   const [driverSettingsVM, setDriverSettingsVM] = useState<VMInfo>()
+  const [savedSettings, setSavedSettings] = useState<{ vm: string }>()
   const [affinityTarget, setAffinityTarget] = useState<{ name: string; driverID: string } | null>(null)
   const [affinityVersion, setAffinityVersion] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
@@ -1464,6 +1465,7 @@ export const App: React.FC = () => {
                   <VMPage
                   appearance={theme}
                   onPanelSaved={() => void refresh(true)}
+                  savedSettings={savedSettings}
                   locale={locale}
                   name={selectedVM.name}
                   driverID={selectedVM.driver_id ?? ''}
@@ -1712,7 +1714,10 @@ export const App: React.FC = () => {
           onToast={toasts.push}
         />
 
-        {driverSettingsVM && <Suspense fallback={null}><DriverVMSettings host={state?.host} onSaved={() => void refresh(true)} locale={locale} vm={driverSettingsVM} onClose={() => setDriverSettingsVM(undefined)} onError={fail} /></Suspense>}
+        {driverSettingsVM && <Suspense fallback={null}><DriverVMSettings host={state?.host} onSaved={() => {
+          setSavedSettings({ vm: vmRefKey(driverSettingsVM) })
+          void refresh(true)
+        }} locale={locale} vm={driverSettingsVM} onClose={() => setDriverSettingsVM(undefined)} onError={fail} /></Suspense>}
 
         {onlineRecoveryTarget && (
           <OnlineRecoveryDialog

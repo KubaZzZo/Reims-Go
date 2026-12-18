@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["KubaZzZo"],
+  "zh": "信息面板不再遮挡虚拟机设置入口。保存后通知连接面板刷新配置。仅支持截图的驱动仍可显示预览，宿主会在派发前拒绝不支持的键鼠和文本输入。",
+  "en": "Keep VM settings available alongside informational panels and notify panels after saving. Show previews for screenshot-only drivers without forwarding unsupported input."
+}

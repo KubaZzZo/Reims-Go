@@ -605,6 +605,11 @@ func (a *App) resolveComputerUseVM(ctx context.Context, mgr *plugin.Manager, plu
 	if err != nil {
 		return driver.VMInfo{}, consoleRoute{}, err
 	}
+	if isWrite {
+		if err := route.requireInput(); err != nil {
+			return driver.VMInfo{}, consoleRoute{}, err
+		}
+	}
 	current, ok := a.polledVMForDriver(vm.DriverID, vm.Name)
 	if !ok || current.State != "running" {
 		// A powered-off guest holds nothing, so the record is dropped rather
